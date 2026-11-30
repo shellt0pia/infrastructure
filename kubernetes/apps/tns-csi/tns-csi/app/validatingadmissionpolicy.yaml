@@ -1,0 +1,41 @@
+---
+# The driver turns `<namespace>_<pvc>` into the dataset name: it collapses `--` into `-` and
+# truncates to 63 characters, then only checks the name of an existing dataset. Two PVCs whose
+# names meet after that would share one dataset, silently (docs/storage/nfs.md#answers).
+# Refuse them at creation; a refused PVC leaves its Flux Kustomization not ready.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: truenas-nfs-pvc-name
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [persistentvolumeclaims]
+  # The default class is set before the validation: a PVC without a class is not one of them.
+  matchConditions:
+    - name: truenas-nfs
+      expression: has(object.spec.storageClassName) && object.spec.storageClassName == 'truenas-nfs'
+  validations:
+    # `<namespace>_<pvc>` within 63 characters.
+    - expression: size(request.namespace) + size(object.metadata.name) <= 62
+      messageExpression: >-
+        'the dataset name ' + request.namespace + '_' + object.metadata.name +
+        ' is over 63 characters: the driver would truncate it and could share another dataset'
+      reason: Invalid
+    - expression: "!request.namespace.contains('--') && !object.metadata.name.contains('--')"
+      messageExpression: >-
+        'the dataset name ' + request.namespace + '_' + object.metadata.name +
+        ' holds `--`: the driver would collapse it and could share another dataset'
+      reason: Invalid
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: truenas-nfs-pvc-name
+spec:
+  policyName: truenas-nfs-pvc-name
+  validationActions: [Deny]

@@ -544,4 +544,27 @@ The Flux Kustomization `tns-csi-dashboard` exposes `https://tns-csi.shelltopia.o
 - [x] **Pocket ID.** A confidential client with PKCE, restricted to `kubernetes_admins`, redirect URI `https://tns-csi.shelltopia.org/oauth2/callback`, logout callback `https://tns-csi.shelltopia.org/` (`logoutPath: /logout` of the policy). Its id and secret in `pocket-id-tns-csi` (`kubernetes` vault: `username` and `credential`).
 - [x] **Access.** `/` redirects to `/dashboard/`; `/dashboard/` and `/dashboard/api/volumes` require the login. An administrator sees the inventory, a viewer is refused, `/metrics` is not routed.
 - [ ] **Direct paths.** Hubble shows the direct connections of `VMAgent` and of the `external` Gateway proxy to the controller on TCP 2137 dropped, and the scrape on TCP 8080 forwarded.
+
+- [ ] **Name guard.** The policy is loaded, and refuses the names that the driver would truncate or collapse. A server dry run goes through the admission and creates nothing:
+
+  ```sh
+  kubectl get validatingadmissionpolicy truenas-nfs-pvc-name -o jsonpath='{.status}'
+  for name in a--b a-really-long-claim-name-that-goes-well-over-the-limit-of-the-dataset; do
+    kubectl -n debug create --dry-run=server -f - <<EOF
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata:
+    name: $name
+  spec:
+    accessModes: [ReadWriteMany]
+    storageClassName: truenas-nfs
+    resources:
+      requests:
+        storage: 1Gi
+  EOF
+  done
+  ```
+
+  Expected: no `typeChecking` warning in the status; both PVCs refused with the message of the policy (`--`, then over 63 characters). The same PVC named `tns-test` passes (`created (server dry run)`).
+
 - [ ] **Metrics.** The controller target `UP` in `VMAgent` (TCP 8080). In Grafana, **TNS CSI Overview** shows the connection and the NFS operations. `VMAlert` has loaded `TNSCSITrueNASDisconnected`.

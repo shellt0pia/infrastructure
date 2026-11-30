@@ -7,3 +7,4 @@ resources:
   - ./externalsecret.yaml
   - ./ciliumnetworkpolicy.yaml
   - ./prometheusrule.yaml
+  - ./validatingadmissionpolicy.yaml
