@@ -63,7 +63,7 @@ Every LoadBalancer Service pins its addresses (`lbipam.cilium.io/ips`), allocate
 | TCP 6443, TCP and UDP 53 (Talos host DNS) | Pods → nodes, the only node ports open to every pod (host firewall) | [cluster](cluster/README.md#network-policies) |
 | TCP 19808 | Kubelet → health probe of the TNS CSI node plugin (host network; 9808 is taken) | [storage](storage/bootstrap.md#7-dynamic-nfs-test) |
 | TCP 8080 | `VMAgent` → TNS CSI controller metrics | [storage](storage/bootstrap.md#8-tns-csi-dashboard-and-metrics) |
-| TCP 2137 | `internal` Gateway proxy → TNS CSI dashboard; direct traffic from `VMAgent` and the `external` proxy is denied | [storage](storage/bootstrap.md#8-tns-csi-dashboard-and-metrics) |
+| TCP 2137 | `internal` Gateway proxy → TNS CSI dashboard; direct traffic from `VMAgent`, the `external` proxy and the nodes (`hostNetwork` pods) is denied | [storage](storage/bootstrap.md#8-tns-csi-dashboard-and-metrics) |
 | TCP 3366 | LINSTOR controller pod → satellites (host network) | [cluster](cluster/README.md#network-policies) |
 | TCP 3370 | LINSTOR clients, the `internal` Gateway proxy and `VMAgent` → controller (API, GUI and metrics); direct traffic from the `external` proxy is denied | [storage](storage/bootstrap.md#6-linstor-gui) |
 | TCP 4244 | Hubble Relay → Hubble server of each Cilium agent | [cluster](cluster/README.md#network-policies) |

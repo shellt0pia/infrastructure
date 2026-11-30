@@ -9,7 +9,10 @@ spec:
     matchLabels:
       app.kubernetes.io/name: tns-csi-driver
       app.kubernetes.io/component: controller
-  # Override the baseline for these direct paths to the dashboard, not the metrics scrape.
+  # Override the baseline for these direct paths to the dashboard, not the metrics scrape: VMAgent,
+  # the `external` Gateway proxy, and the node of the controller with its hostNetwork pods
+  # (`host`, allowed by the baseline for the probes, on healthz). The other nodes (`remote-node`)
+  # are not allowed by the baseline, denied here too in case it changes.
   ingressDeny:
     - fromEndpoints:
         - matchLabels:
@@ -18,6 +21,13 @@ spec:
         - matchLabels:
             io.kubernetes.pod.namespace: envoy-gateway-system
             gateway.envoyproxy.io/owning-gateway-name: external
+      toPorts:
+        - ports:
+            - port: "2137"
+              protocol: TCP
+    - fromEntities:
+        - host
+        - remote-node
       toPorts:
         - ports:
             - port: "2137"

@@ -543,7 +543,14 @@ The Flux Kustomization `tns-csi-dashboard` exposes `https://tns-csi.shelltopia.o
 
 - [x] **Pocket ID.** A confidential client with PKCE, restricted to `kubernetes_admins`, redirect URI `https://tns-csi.shelltopia.org/oauth2/callback`, logout callback `https://tns-csi.shelltopia.org/` (`logoutPath: /logout` of the policy). Its id and secret in `pocket-id-tns-csi` (`kubernetes` vault: `username` and `credential`).
 - [x] **Access.** `/` redirects to `/dashboard/`; `/dashboard/` and `/dashboard/api/volumes` require the login. An administrator sees the inventory, a viewer is refused, `/metrics` is not routed.
-- [ ] **Direct paths.** Hubble shows the direct connections of `VMAgent` and of the `external` Gateway proxy to the controller on TCP 2137 dropped, and the scrape on TCP 8080 forwarded.
+- [ ] **Direct paths.** Hubble shows the direct connections of `VMAgent` and of the `external` Gateway proxy to the controller on TCP 2137 dropped, and the scrape on TCP 8080 forwarded. From the node of the controller (`kubectl get pod -n tns-csi -l app.kubernetes.io/component=controller -o wide`), a `hostNetwork` pod gets no answer on 2137, while the controller stays `Ready` (its probes use `healthz`):
+
+  ```sh
+  kubectl -n tns-csi get pod -l app.kubernetes.io/component=controller -o jsonpath='{.items[0].status.podIP}'
+  kubectl debug node/<node> -n debug -it --image=docker.io/library/busybox -- wget -T 5 -O- http://<pod-ip>:2137/dashboard/
+  ```
+
+  Expected: a timeout, and a `Policy denied` drop in `hubble observe -P --verdict DROPPED --to-pod tns-csi/<controller-pod> --last 20`. Delete the debug pod afterwards.
 
 - [ ] **Name guard.** The policy is loaded, and refuses the names that the driver would truncate or collapse. A server dry run goes through the admission and creates nothing:
 
