@@ -1,0 +1,67 @@
+# Environment of Zed and of the agents: the tools of mise.toml, git, gpg and ssh.
+FROM quay.io/fedora/fedora:45
+
+# mise is not packaged by Fedora: its RPM repository (https://mise.jdx.dev/installing-mise.html).
+# Node and npm: the npm tools of mise.toml run with the Node of the system.
+RUN curl -fsSL https://mise.jdx.dev/rpm/mise.repo -o /etc/yum.repos.d/mise.repo \
+  && dnf install -y --setopt=install_weak_deps=False \
+    catatonit \
+    diffutils \
+    findutils \
+    git \
+    gnupg2 \
+    gzip \
+    jq \
+    just \
+    less \
+    mise \
+    nodejs \
+    npm \
+    openssh-clients \
+    procps-ng \
+    ripgrep \
+    sudo \
+    tar \
+    unzip \
+    which \
+    xz \
+  && dnf clean all
+
+# Claude Code: its RPM repository, stable channel. No auto-update: a new version comes with an image
+# rebuilt without the cache (https://code.claude.com/docs/en/setup#install-with-linux-package-managers).
+# The build fails if the fingerprint of its signing key changes.
+RUN curl -fsSL https://downloads.claude.ai/keys/claude-code.asc -o /etc/pki/rpm-gpg/claude-code.asc \
+  && gpg --show-keys --with-colons /etc/pki/rpm-gpg/claude-code.asc \
+    | grep -qx 'fpr:::::::::31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE:' \
+  && printf '%s\n' '[claude-code]' 'name=Claude Code' \
+    'baseurl=https://downloads.claude.ai/claude-code/rpm/stable' 'enabled=1' 'gpgcheck=1' \
+    'gpgkey=file:///etc/pki/rpm-gpg/claude-code.asc' > /etc/yum.repos.d/claude-code.repo \
+  && dnf install -y claude-code \
+  && dnf clean all
+
+# uid 1000: Zed runs the container with --userns=keep-id, the files of the repository stay yours.
+RUN useradd --create-home --uid 1000 --shell /bin/bash dev \
+  && echo 'dev ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/dev \
+  && chmod 0440 /etc/sudoers.d/dev
+
+USER dev
+
+# Created before the mounts of devcontainer.json, which would otherwise create them owned by root.
+# The public key of the signing key (user.signingkey), as published on GitHub: gpg signs through the
+# extra socket of the host gpg-agent, mounted on ~/.gnupg/S.gpg-agent.
+RUN mkdir -p /home/dev/.local/share /home/dev/.cache /home/dev/.config/git \
+  && install -d -m 700 /home/dev/.gnupg /home/dev/.ssh \
+  && curl -fsSL https://github.com/shellt0pia.gpg | gpg --homedir /home/dev/.gnupg --import
+
+# The shims put the tools of mise.toml, with its [env], in the PATH of every process (Zed, agents),
+# without `mise activate`. Claude keeps its config and login in the volume of ~/.local/share. The
+# Claude agent of Zed (claude-agent-acp) keeps the CLI it bundles, matching its SDK, and shares
+# this config.
+ENV PATH=/home/dev/.local/share/mise/shims:$PATH \
+    MISE_TRUSTED_CONFIG_PATHS=/code \
+    MISE_YES=1 \
+    CLAUDE_CONFIG_DIR=/home/dev/.local/share/claude
+
+# catatonit reaps the processes left by the agents.
+ENTRYPOINT ["/usr/libexec/catatonit/catatonit", "--"]
+CMD ["sleep", "infinity"]

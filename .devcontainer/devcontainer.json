@@ -1,0 +1,33 @@
+{
+  "$schema": "https://raw.githubusercontent.com/devcontainers/spec/main/schemas/devContainer.schema.json",
+  "name": "${localWorkspaceFolderBasename}",
+  "build": {
+    "dockerfile": "Containerfile"
+  },
+  "containerUser": "dev",
+  "remoteUser": "dev",
+  "workspaceFolder": "/code/${localWorkspaceFolderBasename}",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/code/${localWorkspaceFolderBasename},type=bind",
+  "mounts": [
+    // mise, uv (the Python of the pypi tools), Zed and Claude: kept when the container is recreated.
+    "source=${localWorkspaceFolderBasename}-share,target=/home/dev/.local/share,type=volume",
+    // Only the sockets of the agents, not their directories. A socket is bound at the start of the
+    // container: restart it when the agent recreates its socket (1Password restarted).
+    // 1Password asks to confirm each new process using the SSH agent.
+    "source=${localEnv:HOME}/.1password/agent.sock,target=/run/ssh-agent.sock,type=bind",
+    // The extra socket (gpg-agent-extra.socket) signs but exports no key.
+    "source=${localEnv:XDG_RUNTIME_DIR}/gnupg/S.gpg-agent.extra,target=/home/dev/.gnupg/S.gpg-agent,type=bind",
+    "source=${localEnv:HOME}/.gitconfig,target=/home/dev/.gitconfig,type=bind,readonly",
+    "source=${localEnv:HOME}/.config/git/personal,target=/home/dev/.config/git/personal,type=bind,readonly",
+    "source=${localEnv:HOME}/.ssh/known_hosts,target=/home/dev/.ssh/known_hosts,type=bind,readonly"
+  ],
+  "overrideCommand": false,
+  // Array of plain words: Zed joins the arguments with spaces into a `sh -c`
+  // (crates/dev_container/src/docker.rs), the string form loses its arguments.
+  "postCreateCommand": ["mise", "install"],
+  "waitFor": "postCreateCommand",
+  "containerEnv": {
+    "SSH_AUTH_SOCK": "/run/ssh-agent.sock",
+    "MISE_GITHUB_TOKEN": "${localEnv:MISE_GITHUB_TOKEN}"
+  }
+}

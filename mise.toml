@@ -48,3 +48,4 @@ MINIJINJA_CONFIG_FILE = "{{ config_root }}/.minijinja.toml"
 "pypi:yamllint" = "latest"
 # markdownlint-cli2 is only published on npm: it runs with the Node of the system.
 "npm:markdownlint-cli2" = "latest"
+"npm:@devcontainers/cli" = "latest"
