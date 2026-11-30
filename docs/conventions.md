@@ -58,7 +58,7 @@ kubernetes/apps/<namespace>/
 - `kube-system` is created by Kubernetes and not managed. It is exempt from Pod Security ([cluster](cluster/README.md#pod-security)).
 - An application goes in its own namespace, or in one shared with the applications that need the same Pod Security level; never in `default`.
 - The `kustomization.yaml` of every namespace, `kube-system` included, has `components: [../../components/network-policies]`: the pods of the namespace reach each other ([network policies](#network-policies)). The failed Flux objects need nothing per namespace: the alerts read the metrics of the flux-operator, which sees the whole cluster ([observability](observability/README.md#alerting)).
-- A namespace is `restricted` by default ([cluster](cluster/README.md#pod-security)), without Pod Security labels. If its pods cannot run so, it gets the lowest level that works (`baseline` before `privileged`): `pod-security.kubernetes.io/enforce`, `audit` and `warn` set to it, without `-version` (`latest`), and a comment naming the pods and the reason (`piraeus-datastore` and `debug`: privileged).
+- A namespace is `restricted` by default ([cluster](cluster/README.md#pod-security)), without Pod Security labels. If its pods cannot run so, it gets the lowest level that works (`baseline` before `privileged`): `pod-security.kubernetes.io/enforce`, `audit` and `warn` set to it, without `-version` (`latest`), and a comment naming the pods and the reason (`piraeus-datastore`, `observability-agents`, `tns-csi` and `debug`: privileged).
 - A namespace whose applications are exposed on the internet carries `shelltopia.net/gateway-external: "true"` ([ingress](ingress/runbook.md#exposing-an-application)).
 
 ### Network policies
@@ -137,6 +137,7 @@ A namespace is `restricted` unless stated otherwise ([cluster](cluster/README.md
 - The security context below, in the manifest or the values of the chart. `readOnlyRootFilesystem` is not required by `restricted`, but set whenever the application allows it, with an `emptyDir` for the paths it writes (`/tmp`).
 - A NAS share goes through a static PersistentVolume and its PersistentVolumeClaim, never an inline `nfs` volume ([storage](storage/runbook.md#mounting-a-nas-share)).
 - An application that cannot run `restricted`: try `hostUsers: false` first, then a namespace at `baseline` ([runbook](cluster/runbook.md#pod-security)).
+- `privileged`, and with it the network, PID or paths of the host, only for the infrastructure that needs the nodes (CNI, storage, node agents, `debug`), never for an application. A root pod in the network of the host is the node for the NAS, whose NFS exports trust the nodes subnet ([storage](storage/nfs.md#storageclass)). An application that needs the local network (discovery, multicast) gets a secondary interface or runs outside the cluster: to decide when one comes.
 - The test pods (`kubectl run`) go in the `debug` namespace, and are deleted after use.
 
 ```yaml

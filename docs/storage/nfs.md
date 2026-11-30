@@ -120,6 +120,8 @@ mountOptions:
 
 The driver exports each dataset with `maproot` `root:wheel` (no root squash), and the `CSIDriver` has `fsGroupPolicy: File`: the kubelet changes the owner of the volume to the `fsGroup` of the pod, recursively. Use `fsGroupChangePolicy: OnRootMismatch` for the large volumes (Immich library). Without an `fsGroup`, the root of a new dataset stays `0:0` `0755` and a non-root pod cannot write ([0.23.0 trial](#trial-with-0230)).
 
+NFS `AUTH_SYS` trusts the client: the exports accept the nodes subnet, and only require a source port under 1024 (the TrueNAS default, no `insecure`). Any process of a node that can bind one (root, `NET_BIND_SERVICE` or `NET_RAW`) reads and writes every export as any user, root included, the static shares too. That covers every `hostNetwork` pod running as root, only possible in a `privileged` namespace or in `kube-system` ([Pod Security](../cluster/README.md#pod-security)): never `hostNetwork` for an application.
+
 ### Questions
 
 - **Permissions.** Can one class serve both applications with their intended UIDs/GIDs, or does each need its own export mapping or dataset ownership? Check the NFS parameters of the pinned release, root squashing, ACLs, `fsGroupPolicy` and the actual owner seen in the pod. Do not give every client root access to make `chown` work. NFS `AUTH_SYS` trusts the client; network and server permissions matter more than the PVC access mode.
