@@ -118,6 +118,7 @@ Adopting it later: run it in parallel first (own bucket `shelltopia-kopiur`, S3 
 | Kopiur | Too young for now, see [above](#kopiur-evaluated-to-revisit). |
 | Backrest UI for the cluster repositories | About 30 repositories (one per application) to add by hand, read-only use not tested. The [recipes](runbook.md#recipes) list, browse (`ls`) and restore them from 1Password and B2. |
 | Backrest in the cluster for the NAS data | 160 GiB read through the single NIC of the nodes, and no backups while the cluster is down. |
+| VolSync for the `truenas-nfs` PVCs | The volume populator needs CSI snapshots and deletes temporary datasets: a Full Admin key of the NAS in the cluster, on every node. A rebuilt cluster would download every photo from B2 although the NAS still holds them, losing the changes since the last backup; the PVCs named after their datasets get them back instead ([recovery](../storage/nfs.md#recovery-decisions)). No exclusion patterns, and the data would cross the NIC of the nodes. Only a lost NAS would restore more automatically, and the rest of the NAS comes back from Backrest anyway. |
 | Hetzner Storage Box | No S3 (SFTP/Borg/rsync only), 3.20 € ex VAT/month per TB flat: not cheaper for ~250 GB. |
 | Cloudflare R2 | About twice the price of B2. |
 | rsync.net | 800 GiB minimum, about 12 $/month. |

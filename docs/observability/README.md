@@ -21,6 +21,8 @@ The manifests are in `kubernetes/apps/observability` and `kubernetes/apps/observ
 
 `prometheus-operator-crds` is also listed in `bootstrap/helmfile/crds.yaml.gotmpl`, so that the other applications can enable their monitors without `dependsOn` ([cluster](../cluster/README.md#overview)). Its CRDs are in the `templates/` of the chart: the helm-controller takes over those applied by `just bootstrap crds` (Flux leaves `install.disableTakeOwnership` to false), and `helm.sh/resource-policy: keep` keeps them if the release is ever uninstalled. The VictoriaMetrics CRDs come with the stack: the manifests of the repository that use them (etcd scrape, `VMRule`s) are in the second Kustomization, which depends on the release ([conventions](../conventions.md#flux-kustomizations)). The monitors of the other applications go next to them (the Flux controllers next to `flux-instance`, LINSTOR next to the `LinstorCluster`, Envoy Gateway next to its release), and so do their alert rules (`prometheusrule.yaml`, [alerting](#alerting)).
 
+The TNS CSI controller metrics are collected by `VMAgent` and shown by **TNS CSI Overview** (vendored, data source `VictoriaMetrics`); its alert is in the [alerting](#alerting) ([storage](../storage/bootstrap.md#8-tns-csi-dashboard-and-metrics)).
+
 ## Status
 
 | Part | Tool | Status |
@@ -165,6 +167,7 @@ Every component has requests, a memory limit and the class `infrastructure`, siz
   | `observability/nut-exporter/app` | The UPS alerts of the [external devices](#external-devices): `UPSExporterDown`, `UPSOnBattery`, `UPSLowBattery`, `UPSReplaceBattery` |
   | `observability/mktxp/app` | `MikrotikDown`, one per MikroTik device of the [external devices](#external-devices) |
   | `piraeus-datastore/piraeus-operator/cluster` | `linstorStoragePoolAtCapacity` `critical`, under 10 % free |
+  | `tns-csi/tns-csi/app` | `TNSCSITrueNASDisconnected` (the WebSocket of the controller to the TrueNAS API down for 5 minutes). A failed scrape or a crashed controller: the default rules (`TargetDown`, `KubePodCrashLooping`, `KubeDeploymentReplicasMismatch`) |
   | `observability/victoria-metrics-k8s-stack/app` | The checks of the [resources](../cluster/README.md#resources-and-priorities), from kube-state-metrics, without `for`: `ContainerWithoutMemoryLimit` (`warning` since the [sizing](../cluster-tools.md#3-sizing); a container or an init container, out of `debug`, the static pods and the finished pods), `ContainerOOMKilled` (`warning`: restarted in the last 15 minutes after an OOM kill, or terminated by one; `increase_prometheus`: `increase` counts the first value of the new series of a new kube-state-metrics pod, and fired again for an OOM kill of the day before) |
   | `observability/victoria-metrics-k8s-stack/config` | `SELinuxUnlabeledDenials` (LogsQL, below) |
 

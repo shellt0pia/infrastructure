@@ -8,6 +8,10 @@ The controller serves the GUI at `/ui/`; it has been checked through port-forwar
 
 Open [the GUI](https://linstor.shelltopia.org/ui/) on the internal network and sign in with a `kubernetes_admins` account. For setup and rollout checks, see [bootstrap](bootstrap.md#6-linstor-gui).
 
+## TNS CSI inventory
+
+Open [the dashboard](https://tns-csi.shelltopia.org/dashboard/) on the internal network with a `kubernetes_admins` account; the history of the metrics is in **TNS CSI Overview** in Grafana ([checks](bootstrap.md#8-tns-csi-dashboard-and-metrics)). The `kubectl tns-csi` plugin can read the TrueNAS key of the driver from Kubernetes: an administrator context only, never Secret access for the viewers. Never `cleanup` nor `adopt` for an inventory ([retention](nfs.md#questions)).
+
 ## Orphan volumes
 
 The StorageClasses use `reclaimPolicy: Retain`: when a PVC is deleted, its PV stays `Released` and its data stays in LINSTOR. To remove a volume for good:

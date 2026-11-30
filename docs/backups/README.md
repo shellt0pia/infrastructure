@@ -134,6 +134,8 @@ The NAS backs up its own datasets with [Backrest](https://github.com/garethgeorg
 - Restores from the Backrest UI (LAN only, with authentication), to a scratch dataset or a download, never over the live data.
 - The Backrest configuration (`config.json`, the plans) is kept in 1Password (`restic-nas` item).
 
+The dynamic NFS volumes are child datasets of `vault/workloads/kubernetes/tns.csi.io/nfs`, one per PVC ([storage](../storage/nfs.md#answers)). Before migrating Immich or Nextcloud, check that Backrest reads them, backs them up to B2 and restores them to separate storage: mounting the parent does not expose a new child dataset. After a restart of the NAS, unlock `vault/workloads` before running or checking these backups; a plan run while it is locked must fail, not back up empty folders (to check). The hourly snapshots of the NAS, kept two weeks, are local recovery points, not a backup off the NAS ([storage](../storage/bootstrap.md#nas-datasets)).
+
 Setup: [bootstrap.md](bootstrap.md#3-nas-data-backrest). No Backrest instance reads the cluster repositories: the [recipes](runbook.md#recipes) list and restore them from the workstation ([why](evaluations.md#rejected-options)).
 
 ## Monitoring

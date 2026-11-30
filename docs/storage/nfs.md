@@ -7,7 +7,7 @@ Temporary document: the plan of the two NFS items of the [Storage](../roadmap.md
 | Step | Roadmap items | Why in this order | Status |
 | --- | --- | --- | --- |
 | [1](#1-static-nfs-volumes) | Access to the existing shares of the NAS | Checks NFS, the network and the Talos mounts without a CSI driver. | To do |
-| [2](#2-dynamic-nfs-volumes) | A CSI driver for the data of Immich and Nextcloud | Once the NFS path works: the driver adds the provisioning of the datasets and exports, not another storage backend. | TNS CSI proposed; to validate |
+| [2](#2-dynamic-nfs-volumes) | A CSI driver for the data of Immich and Nextcloud | Once the NFS path works: the driver adds the provisioning of the datasets and exports, not another storage backend. | TNS CSI deployed (0.24.0); checks of step 4 in progress |
 | [3](#3-monitoring-and-administration) | Metrics, dashboards, kubectl plugin | Before the tests: the failures must be visible. Part of the second roadmap item. | To do |
 | [4](#4-validation-and-recovery) | Checks of the CSI, recovery and backups | Before moving the data of the applications. Part of the second roadmap item. | To do |
 
@@ -27,7 +27,7 @@ Temporary document: the plan of the two NFS items of the [Storage](../roadmap.md
 - A share that an application only reads is mounted read-only. For an external library of Immich, this is the default unless an application feature needs writes.
 - The two patterns are separate: static PVs for existing shares, dynamic PVCs for storage owned by an application. No adoption of the static shares by the CSI, and no inline `nfs` volume (`restricted` [Pod Security](../cluster/README.md#pod-security)).
 - Keep the permissions of the existing exports: Mapall User `nfsnobody` and a Mapall Group with write access to the share ([runbook](runbook.md#mounting-a-nas-share)). The server maps client credentials to these identities; the pod's UID/GID need not match them. Check actual access and ownership in the pod; do not assume that `fsGroup` changes the NAS permissions. No `hostUsers: false` (no idmapped mounts on NFS).
-- Validate with the disposable export `nas-01-dmz.shelltopia.net:/mnt/vault/kube-test` before migrating services. It is created and the Kubernetes hosts are authorized. Its intended Mapall User is `nfsnobody` (UID `65534`), its Mapall Group `dataset-media` (GID `4002`). The test pod uses UID/GID `65534:65534`.
+- Validate with the disposable export `nas-01-dmz.shelltopia.net:/mnt/vault/kube-test` before migrating services. It was created with the Kubernetes hosts authorized, then removed after the test (2026-11-30). Its intended Mapall User is `nfsnobody` (UID `65534`), its Mapall Group `dataset-media` (GID `4002`). The test pod uses UID/GID `65534:65534`.
 
 ### Shares and test
 
@@ -37,15 +37,15 @@ The two existing exports are intended for the future applications, not for the d
 | --- | --- | --- |
 | `/mnt/vault/media` | Media stack, including Sonarr, SABnzbd and Plex; PVC `media` in `media` | Mostly read/write; Plex currently mounts its library directories read-only. |
 | `/mnt/vault/backups/groupware` | mbsync (`emails`), vdirsyncer (`calendars`, `contacts`); PVC `groupware` in `backups` | Separate directories; access to confirm at migration. |
-| `/mnt/vault/kube-test` | Disposable test only | Read/write and read-only checked on kube-03; [test](bootstrap.md#4-static-nfs-test) not complete. |
+| `/mnt/vault/kube-test` | Disposable test only | Read/write and read-only checked on kube-03 ([test](bootstrap.md#4-static-nfs-test)); removed from the NAS. |
 
 The existing media hierarchy has `root:dataset-media` directories with mode `0750` for `media` and `media/library`, and `0775` for `media/library/books`. The test export reproduces this layout; its writable directory is `library/books`. The mapped group can traverse the first two directories but cannot write there. Test writes in the group-writable child, not at the export root.
 
-The FQDN has an AAAA record only. The existing exports authorize the Kubernetes nodes by host. The kube-03 test mounted over IPv6; the return path remains to check. The group mapped by the groupware export is to confirm.
+The FQDN has an AAAA record only. The existing exports authorize the Kubernetes nodes by host. The kube-03 test mounted over IPv6; the NAS answers through its interface on the nodes subnet ([network](../network/README.md#nas-no-asymmetric-path)). The group mapped by the groupware export is to confirm.
 
 ### Plan
 
-- [x] **NAS.** The user created the test dataset and export and authorized the nodes. The kube-03 mount used IPv6; the return path remains to check. NFSv4 uses TCP 2049.
+- [x] **NAS.** The user created the test dataset and export and authorized the nodes. The kube-03 mount used IPv6, answered through the nodes subnet interface of the NAS. NFSv4 uses TCP 2049.
 - [x] **Test.** Run the ephemeral PV, PVC and pod in [bootstrap](bootstrap.md#4-static-nfs-test). Check binding, mapped permissions, read/write and read-only mounts, NFS 4.2 and read-ahead. Deleting the test PV must not touch the dataset.
 - [x] **Deploy and document.** The two Flux-managed PV/PVC pairs are ready; check their binding once deployed. Update [bootstrap](bootstrap.md), [storage](README.md#status), [evaluations](evaluations.md#open-points) and the first NFS item of the [roadmap](../roadmap.md#storage) once verified.
 
@@ -57,7 +57,8 @@ The second NFS item of the roadmap names `truenas-csi` or `democratic-csi` for I
 
 | Data | Storage |
 | --- | --- |
-| Databases (CNPG for Immich and Nextcloud), application state that needs block storage | `replicated` |
+| Databases (CNPG for Immich and Nextcloud) | `local` |
+| Application state that needs block storage | `replicated` |
 | Immich uploads and library managed by Immich, Nextcloud `data` | Dynamic NFS PVCs |
 | Existing media, external libraries, archives | Static NFS PVs |
 
@@ -80,16 +81,16 @@ TNS CSI upstream documents Talos compatibility and CSI sanity and integration te
 
 1. **Driver:** TNS CSI, subject to the tests of [step 4](#4-validation-and-recovery). The kubectl plugin, inventory dashboards and adoption of retained volumes are the advantages over the official driver. Metrics alone are no longer a differentiator. The official driver is the fallback, not a second driver to deploy alongside TNS CSI.
 2. **Protocol:** NFS only. Neither iSCSI, NVMe-oF nor SMB used; LINSTOR already provides the block storage. One ZFS dataset per PVC for quotas, snapshots and independent recovery, rather than the subdirectories of `csi-driver-nfs`.
-3. **Class:** `truenas-nfs`, not default (`replicated` stays so), `Retain`, `Immediate`, expansion allowed, NFS 4.2 with hard mounts. `ReadWriteMany` where the application needs shared access; it does not make concurrent application writers safe. A separate `truenas-nfs` VolumeSnapshotClass, not default (`linstor` stays so), with `deletionPolicy: Retain` proposed for manual snapshots. Its retention is a separate decision from that of the PVs.
-4. **Datasets:** a dedicated parent dataset for the cluster, separate from the existing shares; the actual pool, path and name of the datasets to decide before the release. No static dataset/export per application. Compression inherited or `lz4`, `sync` not disabled, no deduplication. Check the quota and reservation behaviour rather than assuming that the PVC size reserves space. The names or ZFS metadata must let the NAS backup and recovery procedures map a dataset to its application.
+3. **Class:** one class, `truenas-nfs`, for Immich and Nextcloud, not default (`replicated` stays so), `Retain`, `Immediate`, expansion allowed, NFS 4.2 with hard mounts. `ReadWriteMany` where the application needs shared access; it does not make concurrent application writers safe. No CSI snapshots and no VolumeSnapshotClass: they need the Full Admin role on TrueNAS (answer 7), and would not help a recovery: the `VolumeSnapshot`s go with the cluster, the ZFS snapshots with the NAS. Rollbacks use the snapshots of the NAS ([recovery](#recovery-decisions)).
+4. **Datasets:** under `vault/workloads/kubernetes/tns.csi.io/nfs`, separate from the existing shares, encrypted by `workloads` (inherited, no `encryption` in the class). One dataset per PVC, named `<namespace>_<pvc>` (`nameTemplate`; `_` never appears in a Kubernetes name), the dataset comment `<namespace>/<pvc>`. The driver collapses `--` into `-` and truncates the name to 63 characters, then only checks that an existing dataset carries the same name: two PVCs whose names meet after that share one dataset, silently. Keep `<namespace>_<pvc>` under 64 characters and without `--`. No static dataset/export per application. `atime` off in the class; compression, `recordsize` (128K) and `sync` inherited from the parent ([NAS datasets](bootstrap.md#nas-datasets)), no deduplication. `1M` was left out despite the RAIDZ pool: little to gain on already compressed photos and videos, and the value can still be changed later on a dataset. The PVC size is the `refquota` of the dataset, not a reservation. `deleteStrategy: retain`: the driver never deletes a dataset, even for a PV switched to `Delete`; a dataset is retired by hand on the NAS.
 5. **GitOps:** the OCI chart of TNS CSI (`oci://registry-1.docker.io/bfenski/tns-csi-driver`, [deployment](https://github.com/fenio/tns-csi/blob/main/docs/DEPLOYMENT.md)), through an `OCIRepository` and `HelmRelease`, not an imperative Helm install. Pin the version as in the [convention](../conventions.md#charts), Renovate follows it. Proposed namespace and application: `tns-csi/tns-csi`. The namespace is privileged for the node plugin (host mounts and mount propagation); the application namespaces stay `restricted`.
 6. **Resources:** requests and memory limits of the [convention](../conventions.md#resources-and-priorities) for every container, no CPU limits. `system-node-critical` for the CSI node plugin; `system-cluster-critical` proposed for the controller as for the storage controllers. Check the defaults and sidecars in the render, then the usage in VictoriaMetrics and Goldilocks.
-7. **Secrets:** one TrueNAS API key for the driver, used through `wss://` with certificate verification. The item `nas-01-tns-csi` proposed in the `kubernetes` vault, synced through an `ExternalSecret` and the `onepassword` ClusterSecretStore ([secrets](../conventions.md#secrets)). Never a key in Helm values or a command line. Verify the existing Secret fields of the chart, the API roles required, and whether the rights can be limited to the CSI datasets (do not assume a parent dataset is an API authorization boundary).
+7. **Secrets:** one TrueNAS API key for the driver, used through `wss://` with certificate verification. The item `nas-01-tns-csi` proposed in the `kubernetes` vault, synced through an `ExternalSecret` and the `onepassword` ClusterSecretStore ([secrets](../conventions.md#secrets)). Never a key in Helm values or a command line. The role is Sharing Admin: the web UI of TrueNAS 25.10 only assigns Read-only Admin, Sharing Admin or Full Admin, not the finer roles of the middleware. Sharing Admin covers the datasets and the exports (`DATASET_WRITE`, `SHARING_WRITE`), not the snapshots (`SNAPSHOT_WRITE`, `SNAPSHOT_DELETE`) nor the deletion of a dataset (`DATASET_DELETE`). A role is not limited to the CSI datasets: the key can export any dataset of the NAS, and every node holds it (environment of the node plugin).
 8. **Network:** API access from the CSI components that need it, by FQDN, not from the application pods. An egress policy as in the [convention](../conventions.md#network-policies) for pod-networked components; inspect `hostNetwork` and the host policy for the node plugin. NFS data traffic from the nodes to the NAS. The generated exports allow the nodes subnet only, not every host. API availability and NFS availability are different: the tests check both.
 
 ### StorageClass
 
-Candidate manifest, not tested yet. The chart can also generate the class; use one source only. The pool, parent dataset and server are placeholders, not decisions.
+Generated by the chart (`storageClasses` of the HelmRelease), rendered with 0.24.0:
 
 ```yaml
 apiVersion: storage.k8s.io/v1
@@ -98,34 +99,41 @@ metadata:
   name: truenas-nfs
 provisioner: tns.csi.io
 parameters:
-  protocol: nfs
-  pool: <pool>
-  parentDataset: <parent-dataset>
-  server: <NAS-FQDN>
+  protocol: "nfs"
+  pool: "vault"
+  server: "nas-01-dmz.shelltopia.net"
+  parentDataset: "workloads/kubernetes/tns.csi.io/nfs"
+  deleteStrategy: "retain"
+  nameTemplate: "{{ .PVCNamespace }}_{{ .PVCName }}"
+  commentTemplate: "{{ .PVCNamespace }}/{{ .PVCName }}"
+  nfsNetworks: "fd38:4c4d:8f66:f::/64"
+  zfs.atime: "off"
+allowVolumeExpansion: true
 reclaimPolicy: Retain
 volumeBindingMode: Immediate
-allowVolumeExpansion: true
 mountOptions:
-  - nfsvers=4.2
+  - vers=4.2
   - hard
 ```
 
-`parentDataset` is relative to the pool ([deployment](https://github.com/fenio/tns-csi/blob/main/docs/DEPLOYMENT.md)). The export restrictions, permissions and other ZFS properties are left out until checked against the pinned release. The optional `deleteStrategy: retain` is a driver-side safeguard, not a replacement for `reclaimPolicy: Retain`; decide after the lifecycle and adoption tests.
+`parentDataset` is relative to the pool ([deployment](https://github.com/fenio/tns-csi/blob/main/docs/DEPLOYMENT.md)). The `parameters` of a StorageClass are immutable: a change fails the Helm upgrade until the class is deleted by hand (no effect on the existing PVs and datasets), then Helm creates it again. The `nameTemplate`, `deleteStrategy` and `zfs.*` parameters only apply to the datasets created afterwards.
+
+The driver exports each dataset with `maproot` `root:wheel` (no root squash), and the `CSIDriver` has `fsGroupPolicy: File`: the kubelet changes the owner of the volume to the `fsGroup` of the pod, recursively. Use `fsGroupChangePolicy: OnRootMismatch` for the large volumes (Immich library). Without an `fsGroup`, the root of a new dataset stays `0:0` `0755` and a non-root pod cannot write ([0.23.0 trial](#trial-with-0230)).
 
 ### Questions
 
 - **Permissions.** Can one class serve both applications with their intended UIDs/GIDs, or does each need its own export mapping or dataset ownership? Check the NFS parameters of the pinned release, root squashing, ACLs, `fsGroupPolicy` and the actual owner seen in the pod. Do not give every client root access to make `chown` work. NFS `AUTH_SYS` trusts the client; network and server permissions matter more than the PVC access mode.
 - **Talos.** Does the node plugin mount the kubelet directories with the propagation Talos needs? Check SELinux on the NFS mounts and the reads/writes under `restricted` before enforcing SELinux. Do not copy the `ephemeral_t` mount option of LINSTOR without checking NFS and its label support. Check the `nfsrahead` setup on the CSI mounts too.
-- **Dataset layout.** Name of the pool and the parent dataset, whether PVC names or UUIDs are used, and the layout of the Backrest sources. Do not assume that a newly created child ZFS dataset is included in a TrueNAS App's existing parent mount.
+- **Backrest sources.** The plans of Immich and Nextcloud on the datasets `<namespace>_<pvc>`, with their [exclusions](../backups/README.md#what-is-backed-up). Do not assume that a newly created child ZFS dataset is included in a TrueNAS App's existing parent mount.
 - **Secrets and TLS.** Exact API FQDN, certificate trust, minimum roles and rotation without dropping mounts; check whether the plugin needs to read the driver Secret. No access for `kubernetes_viewers` to that Secret.
-- **Retention.** How to rebind a retained PV in the same cluster, adopt it in a rebuilt cluster, and explicitly retire a dataset after a backup. What happens to its export and its snapshots at each step? A released PV is not a free volume. No automatic orphan cleanup.
+- **Retention.** A PVC recreated under the same name gets its dataset back ([recovery](#recovery-decisions)); retiring a dataset after a backup is done by hand on the NAS, with its export. A released PV is not a free volume. No automatic orphan cleanup: never `kubectl tns-csi cleanup`, which also counts the PVs without a claim as orphans.
 
 ### Plan
 
-- [ ] **NAS**, by the user: the parent dataset, NFS service, API account and key in 1Password, with the permissions and the TLS certificate decided above.
-- [ ] **Render.** Select the chart release, read its values and changelog. Render the NFS-only configuration: Secret reference, StorageClass, controller and node plugin (host paths, propagation, privileges, RBAC, priority classes, resources and metrics). No other protocol classes and no extra default class.
-- [ ] **Manifests.** The Flux application, namespace, `ExternalSecret`, dependencies on `external-secrets-stores` and the Prometheus CRDs when the monitors are enabled, and the policy. The StorageClass and VolumeSnapshotClass, either from the chart or manifests of the app. Local checks: `flux build`, `helm template`, kubeconform. No direct apply to the cluster.
-- [ ] **Deploy and check.** The Kustomization and HelmRelease `Ready`, controller available, CSI node pod and registration on each node, `tns.csi.io` registered, both new classes non-default. The `replicated` and `linstor` defaults unchanged. Before application PVCs, [step 3](#3-monitoring-and-administration) and [step 4](#4-validation-and-recovery).
+- [x] **NAS**, by the user: the parent dataset, NFS service, API account and key in 1Password, with the permissions and the TLS certificate decided above.
+- [x] **Render.** Select the chart release, read its values and changelog. Render the NFS-only configuration: Secret reference, StorageClass, controller and node plugin (host paths, propagation, privileges, RBAC, priority classes, resources and metrics). No other protocol classes and no extra default class.
+- [x] **Manifests.** The Flux application, namespace, `ExternalSecret`, dependencies on `external-secrets-stores` and the Prometheus CRDs when the monitors are enabled, and the policy. The StorageClass from the chart, no VolumeSnapshotClass. Local checks: `flux build`, `helm template`, kubeconform. No direct apply to the cluster.
+- [x] **Deploy and check.** The Kustomization and HelmRelease `Ready`, controller available, CSI node pod and registration on each node, `tns.csi.io` registered, the class non-default. The `replicated` and `linstor` defaults unchanged. Before application PVCs, [step 3](#3-monitoring-and-administration) and [step 4](#4-validation-and-recovery). Done on 2026-11-30: `tns.csi.io` next to the LINSTOR driver on every node (`kubectl get csinode`); kubeconform passes on the rendered chart and the manifests.
 
 ## 3. Monitoring and administration
 
@@ -135,45 +143,63 @@ The cluster runs VictoriaMetrics (`VMAgent`, `VMSingle`, `VMAlert`), not kube-pr
 
 ### Upstream
 
-- [TNS CSI](https://github.com/fenio/tns-csi): `controller.dashboard.enabled: true`, port 9090 by default, for the in-cluster inventory. The kubectl plugin also starts a local dashboard (`kubectl tns-csi dashboard`, port 2137).
+- [TNS CSI](https://github.com/fenio/tns-csi): `controller.dashboard.enabled: true`, port 2137 by default, for the in-cluster inventory. The kubectl plugin also starts a local dashboard (`kubectl tns-csi dashboard`, port 2137).
 - `grafana.dashboards.enabled: true` creates a dashboard ConfigMap. The deployment guide describes discovery by kube-prometheus-stack; here check the namespace, labels and data source references first.
 - The kubectl plugin (`kubectl krew install tns-csi`) includes `summary`, `list`, `list-snapshots`, `health`, `troubleshoot <pvc>` and `dashboard`. It can discover the credentials of the driver. It also has destructive commands (`cleanup`); not used as part of normal operations.
 
 ### Answers
 
 1. **Metrics:** enable the endpoint and the ServiceMonitor of the chart. Check its coverage of the controller, node plugin and sidecars, and whether a host port is exposed (port conflicts and the host policy). The existing scraper and converted monitors do the work, no other Prometheus instance. Monitor API health, operation errors and latency, missing scrape targets, failed provisioning and capacity where exported. The pool capacity and disks still need monitoring of TrueNAS itself ([external devices](../observability/README.md#external-devices)).
-2. **Grafana:** use the upstream dashboard. If its ConfigMap cannot be rendered in `observability` with the right data source and labels, vendor the JSON of the pinned version next to the Grafana release, like the other dashboards. Do not grant more RBAC to Grafana. Check the queries on VictoriaMetrics, and disable Flux substitution on its ConfigMap when it contains Grafana variables.
-3. **Inventory:** enable the controller dashboard, port-forward only at first. No route on the `external` Gateway, and no anonymous route on `internal` either: check its authentication, the APIs it exposes and the rights of its ServiceAccount before considering an `HTTPRoute` with OIDC protection. The UI is not a substitute for the access checks of Kubernetes ([OIDC](../cluster/README.md#oidc-authentication)).
+2. **Grafana:** the upstream dashboard, vendored next to the Grafana release with the data source `VictoriaMetrics` (`grafana.dashboards.enabled` would create its ConfigMap in `tns-csi`, where the sidecars do not look). Do not grant more RBAC to Grafana. Check the queries on VictoriaMetrics; Flux substitution is disabled on the ConfigMap of the dashboards.
+3. **Inventory:** the controller dashboard and its read-only APIs (no handler writes, no action on the NAS) at `https://tns-csi.shelltopia.org/dashboard/`, on the `internal` Gateway with an OIDC `SecurityPolicy` for `kubernetes_admins`, in a separate Kustomization (`tns-csi-dashboard`). Cilium denies the direct connections of `VMAgent` and of the `external` Gateway proxy to TCP 2137, not the scrape on TCP 8080; OIDC does not protect every in-cluster path ([checks](bootstrap.md#8-tns-csi-dashboard-and-metrics)). The UI is not a substitute for the access checks of Kubernetes ([OIDC](../cluster/README.md#oidc-authentication)).
 4. **CLI:** the plugin on the workstation (Krew or a pinned release). Use the read-only commands for inventory and troubleshooting. Check its RBAC and how it obtains its TrueNAS credentials; a Kubernetes viewer must not gain NAS write rights by running it. No cleanup or adoption without an explicit recovery procedure.
 
 ### Plan
 
-- [ ] **Metrics.** The monitor selected by `VMAgent`, the metrics in VictoriaMetrics, tested through the API outage of step 4; alert rules next to the application, tuned as in [alerting](../observability/README.md#alerting). Include a capacity alert or use the NAS metrics if the driver does not expose the needed series.
-- [ ] **Grafana.** The dashboard discovered in `observability`, queries populated and data source selected. Review its panels after the first provisioning and the first failed operation.
-- [ ] **Inventory.** Port-forward the dashboard Service and check the volume, its PVC, snapshots and health. Install the plugin on the workstation, check the same inventory and its permissions with the OIDC identities.
-- [ ] **Docs.** The tools and rules in [observability](../observability/README.md), the commands in [runbook](runbook.md), the names, ports and 1Password item in [reference](../reference.md) once decided.
+Done: the `ServiceMonitor` of the controller (TCP 8080), `TNSCSITrueNASDisconnected`, the dashboard vendored in the `configMapGenerator` of Grafana, the route of the inventory with OIDC ([checks](bootstrap.md#8-tns-csi-dashboard-and-metrics)), the docs of [observability](../observability/README.md#alerting), [runbook](runbook.md#tns-csi-inventory) and [reference](../reference.md).
+
+- [ ] **Metrics.** The controller target `UP` in `VMAgent` and the rule loaded in `VMAlert`. `TNSCSITrueNASDisconnected` seen firing then resolved during the API interruption of [step 4](#checks). The fill of each PVC: the node plugin reports the volume stats (`kubelet_volume_stats_*`, from the `refquota`), read by the default `KubePersistentVolumeFillingUp`; check the series of the test PVC during the quota test. An alert on failed operations (`tns_csi_volume_operations_total{status="error"}`) to decide after that test. The pool capacity and disks stay with the monitoring of TrueNAS ([external devices](../observability/README.md#external-devices)).
+- [ ] **Grafana.** **TNS CSI Overview** with data: the connection, then the operations of the step 4 tests (creation, expansion, a failed operation). Fix or remove the empty panels in the vendored JSON.
+- [ ] **Direct paths.** Hubble shows the direct connections to TCP 2137 dropped ([checks](bootstrap.md#8-tns-csi-dashboard-and-metrics)).
+- [ ] **Plugin.** A pinned GitHub release in `mise.toml` (`github:` backend, as `kubectl-linstor`). With an administrator context: `summary`, `list`, `health`, `troubleshoot <pvc>` against the test PVC. It reads the TrueNAS key from the driver Secret: check that a `kubernetes_viewers` context gets no Secret, hence no NAS access. Never `cleanup` nor `adopt` ([questions](#questions)).
+- [ ] **Docs.** The commands of the plugin in the [runbook](runbook.md#tns-csi-inventory), its entry in `mise.toml`.
 
 ## 4. Validation and recovery
 
-*Not tested yet.* All the tests use disposable datasets and volumes, never the data of Immich or Nextcloud. The destructive parts are performed by the user, separately from the read-only checks ([AGENTS.md](../../AGENTS.md#commands)).
+*Partially tested on 2026-11-30* ([bootstrap](bootstrap.md#7-dynamic-nfs-test)). All the tests use disposable datasets and volumes, never the data of Immich or Nextcloud. The destructive parts are performed by the user, separately from the read-only checks ([AGENTS.md](../../AGENTS.md#commands)). Done: provision, reuse under the same name. Remains, in this order: permissions, quota and expansion, retention, rollback, API interruption, restarts, then rebuild and Backrest, the conditions to migrate an application.
 
 ### Checks
 
-- [ ] **Provision.** A throwaway PVC with `storageClassName: truenas-nfs`, a small requested size, and a non-root pod. Expected: the PVC `Bound`, PV with driver `tns.csi.io` and policy `Retain`, exactly one child dataset and one NFS export, actual NFS 4.2 hard mount (not a local directory). The export only allows the nodes subnet.
-- [ ] **Permissions and RWX.** The intended UID/GID of each application can read, create, rename and delete its files; a pod using another UID gets the intended access only. Two pods on different nodes see the same test file. Check SELinux, read-ahead and the user namespace limitation. No change to application Pod Security.
-- [ ] **Quota and expansion.** Fill a small test dataset to its limit and check the error, increase the PVC request, and check the dataset quota and usable space from the mounted volume. Existing files still readable; other datasets unaffected.
-- [ ] **Snapshots.** A `VolumeSnapshot` naming the `truenas-nfs` snapshot class explicitly, restore into a new PVC, compare the file checksums. Check a clone and the deletion/retention of the snapshot separately from the source volume. `linstor` remains the default.
-- [ ] **API interruption.** Interrupt the API in a controlled test without stopping NFS. Existing mounts still serve data if NFS is up; provisioning fails or retries visibly, then converges after the API comes back. No duplicate exports or datasets. Verify metrics and alerts.
+- [x] **Provision.** A throwaway PVC with `storageClassName: truenas-nfs`, a small requested size, and a non-root pod. Expected: the PVC `Bound`, PV with driver `tns.csi.io` and policy `Retain`, exactly one child dataset `<namespace>_<pvc>` with its comment, `atime` off and the encryption root `workloads`, and one NFS export, actual NFS 4.2 hard mount (not a local directory). The export only allows the nodes subnet. Done on 2026-11-30 ([bootstrap](bootstrap.md#7-dynamic-nfs-test)); the mounts come from the ULA addresses of the nodes, as the export expects.
+- [ ] **Permissions and RWX.** The UID/GID of each application (Immich, Nextcloud) can read, create, rename and delete its files, through the `fsGroup` of its pod; a pod using another UID gets the intended access only. Two pods on different nodes see the same test file (same checksum). No SELinux denial on the mounting node (`SELinuxUnlabeledDenials`, VictoriaLogs), the [read-ahead](../nodes/runbook.md#checking-the-nfs-read-ahead) of the mount. No change to application Pod Security.
+- [ ] **Quota and expansion.** Fill a small test dataset to its limit with random data and check the error, increase the PVC request through Git, and check the `refquota` and the usable space from the mounted volume. Existing files still readable; other datasets unaffected. On the NAS, the comment of the export keeps the old size (`CSI Volume: <name> | Capacity: <bytes>`), and so does `tns-csi:capacity_bytes`: the driver only updates the `refquota` ([retention](#checks) and [recovery](#recovery-decisions)).
+- [ ] **Rollback.** A snapshot of the test dataset on the NAS, a change, then a rollback with the pod stopped: the pod sees the old files again. No CSI snapshot ([answer 3](#answers)).
+- [ ] **API interruption.** A temporary Cilium policy that denies the controller the API of the NAS, NFS untouched, as in the [trial](#trial-with-0230). Existing mounts still serve data; a new PVC stays `Pending` with a visible error, then binds once the policy is removed. No duplicate exports or datasets. `TNSCSITrueNASDisconnected` fires after 5 minutes, then resolves.
 - [ ] **NAS and node restart.** Restart the NAS in a maintenance window, check that the hard mounts resume (I/O may block during the outage). Restart a node and reschedule a test pod to another node; compare the data. Restart the controller/node plugin and test a chart upgrade using the same disposable PVC. Check for duplicate shares and stale mounts.
-- [ ] **Retention.** Remove a test PVC through Git. Expected: the released PV is retained with its files and share. Check rebind and deliberate retirement, including snapshots. Test `deleteStrategy` separately if it is enabled. No cleanup against a live application.
-- [ ] **Adoption.** On a throwaway cluster or in a controlled recovery rehearsal, recreate the driver and claims, and adopt the retained dataset using the [upstream adoption procedure](https://github.com/fenio/tns-csi). This is for TNS CSI-managed datasets with `tns-csi:*` identity metadata, not arbitrary NAS shares. Check the identity, the share and the data before permitting writes. The old cluster must not be writing the same volume. Document the required PVC names, annotations, ZFS properties and snapshot metadata from the pinned release. Never rely on an ordinary PVC matching its old data by name without the adoption mechanism.
-- [ ] **Backups and restore.** Backrest on TrueNAS covers the new datasets under the CSI parent and its exclusions for both applications. Check the source mount of each child dataset, the contents in B2 and an actual restore to new storage, independently of the original dataset and its snapshots. Restore the application files and the corresponding database backup together, in isolation, and start the application against them.
+- [ ] **Retention.** The expansion and `Delete` cases; the reuse under the same name passed on 2026-11-30 ([bootstrap](bootstrap.md#7-dynamic-nfs-test)). After an expansion, delete the PVC and its PV, then recreate the PVC with the new size: the driver compares it to the comment of the export, still at the old size, and answers `AlreadyExists` (the PVC `Pending`). Then the workaround: on the NAS, the comment of the export set to the new size in bytes (`midclt call sharing.nfs.update <id> '{"comment": "CSI Volume: <namespace>_<pvc> | Capacity: <bytes>"}'`), and `zfs set tns-csi:capacity_bytes=<bytes>` on the dataset: the PVC binds. To do after every expansion of a real volume, not at the recovery. A PV switched to `Delete` then deleted: the dataset stays (`deleteStrategy: retain`). No cleanup against a live application.
+- [ ] **Rebuild.** The [cluster lost](#recovery-decisions) procedure on a throwaway cluster or in a controlled rehearsal: the new PVC gets the existing dataset, an expanded one too once its comment is fixed. The old cluster must not be writing the same volume.
+- [ ] **Backups and restore.** Backrest on TrueNAS covers the new datasets under the CSI parent and its exclusions for both applications. Check the source mount of each child dataset, the contents in B2 and an actual restore to new storage, independently of the original dataset and its snapshots. Restore the application files and the corresponding database backup together, in isolation, and start the application against them. With `vault/workloads` locked, a plan fails rather than backing up empty folders.
+
+### Trial with 0.23.0
+
+The first trial, on 2026-11-21, with chart 0.23.0, the Full Admin role, and a class without `nameTemplate` nor `deleteStrategy` (datasets `pvc-<uid>`): the checks above are to redo with 0.24.0 and Sharing Admin. Disposable namespace `nfs-trial`; its objects, datasets, exports and snapshots were removed since.
+
+- **Provision.** The PVC `Bound` before any pod, `Retain`, one dataset and one export. On the NAS: encryption root `vault/workloads`, `recordsize` 128K, LZ4, `refquota` 1G.
+- **RWX.** Two pods on different nodes read the same file (same checksum), `vers=4.2` and `hard`. Without an `fsGroup`, the root of the dataset was `0:0` `0755` and UID 65534 could not write: the driver does not set the owner. Solved since by the `fsGroup` of the pod ([test](bootstrap.md#7-dynamic-nfs-test)).
+- **Quota and expansion.** `dd` of random data stops at the quota with a space error. After the expansion to 2Gi, `refquota` 2G, more space in `df`, the file unchanged.
+- **CSI snapshots.** `pool.snapshot.create` refused (`EACCES`) with Sharing Admin, which lacks `SNAPSHOT_WRITE`; the snapshot, the restore and the clone worked with Full Admin. A PVC clone also takes a temporary ZFS snapshot: no workaround. Hence no CSI snapshots ([answer 3](#answers)).
+- **API interruption.** A temporary Cilium policy denied the controller the API of the NAS: the mounted I/O kept working, a new PVC stayed `Pending`, then bound once the policy was removed.
+- **Restarts.** Controller and node plugin restarted, the pod moved to another node: same checksum. No node reboot nor NAS restart.
+- **Same-cluster rebind.** PVC deleted, PV `Released`, its `claimRef` replaced, then a PVC with `volumeName`: same data. Superseded by the reuse under the same name of 0.24.0.
+- **Not done:** adoption in another cluster, Backrest backup and restore.
 
 ### Recovery decisions
 
-- The NAS backs up its own datasets, independent of the cluster ([backups](../backups/README.md#nas-data-backrest-on-truenas)): Backrest and B2. No VolSync component on the bulk-data PVCs. The current VolSync setup uses LINSTOR snapshots and `replicated-temporary` volumes, not the NFS class.
-- Check the backup plans when Immich and Nextcloud move: documents and photos are not disposable, even if thumbnails, previews and encoded videos are excluded. If a dataset name changes on adoption or restore, the backup source must follow it.
-- ZFS snapshots protect against some local mistakes, not the loss of the NAS. Scheduling and retention of periodic snapshots on the NAS to decide; the CSI snapshots serve Kubernetes restore and clone workflows. A snapshot of the files alone does not make a consistent backup of the database and files. Coordinate the application and CNPG recovery points ([roadmap](../roadmap.md#backups)).
+- The NAS backs up its own datasets, independent of the cluster ([backups](../backups/README.md#nas-data-backrest-on-truenas)): Backrest and B2. No VolSync on the `truenas-nfs` PVCs ([why](../backups/evaluations.md#rejected-options)). The current VolSync setup uses LINSTOR snapshots and `replicated-temporary` volumes, not the NFS class.
+- **Cluster lost, NAS intact.** The datasets are named after their PVCs: once the cluster is rebuilt from Git, a PVC recreated under the same name and size gets its dataset, its files and its export back, with no restore. An expanded volume only if the comment of its export holds the new size ([retention](#checks)). Its database comes back from its CNPG backup: rescan the files newer than the database (Immich, `occ files:scan` for Nextcloud). The Backrest sources do not change.
+- **NAS lost, cluster intact.** The PVCs stay bound to datasets that no longer exist: nothing is recreated on its own. Stop the application through Git, rebuild the NAS (pool, encrypted `workloads`, parent dataset, NFS, API key in 1Password, Backrest from its configuration). Then delete the PVC and its released PV: Flux recreates the PVC, the driver creates an empty dataset under the same name. Restore it from Backrest, then start the application. Restoring before the PVC exists fails: a dataset without the `tns-csi:*` properties is refused. The database, on LINSTOR, is newer than the files: restore it to the time of the backup (CNPG) or rescan the files.
+- Check the backup plans when Immich and Nextcloud move: documents and photos are not disposable, even if thumbnails, previews and encoded videos are excluded.
+- ZFS snapshots protect against some local mistakes, not the loss of the NAS. A recursive task on the NFS parent, hourly, kept two weeks ([NAS datasets](bootstrap.md#nas-datasets)); they replace the CSI snapshots for rollbacks. A snapshot of the files alone does not make a consistent backup of the database and files. Coordinate the application and CNPG recovery points ([roadmap](../roadmap.md#backups)).
 - The fallback to `truenas-csi` changes the CSI driver name and volume handles. A change of StorageClass alone does not migrate an existing volume. Plan a controlled copy/restore or a documented import before using the fallback with real data.
 
 ### Done when

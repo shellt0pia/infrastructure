@@ -1,0 +1,136 @@
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tns-csi
+spec:
+  interval: 1h
+  chartRef:
+    kind: OCIRepository
+    name: tns-csi
+  install:
+    remediation:
+      retries: -1
+  upgrade:
+    cleanupOnFail: true
+    remediation:
+      retries: 3
+  postRenderers:
+    - kustomize:
+        patches:
+          # Both workloads read the TrueNAS key from their environment at startup. A merge, not
+          # customAnnotations: the chart copies those to every object and pod template.
+          - target:
+              group: apps
+              kind: Deployment|DaemonSet
+              labelSelector: app.kubernetes.io/name=tns-csi-driver
+            patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: tns-csi
+                annotations:
+                  reloader.stakater.com/auto: "true"
+          # Resolve the NAS FQDN before trying search suffixes: Cilium denies them to the
+          # controller, and they are wasted queries for the node plugin.
+          - target:
+              group: apps
+              kind: Deployment|DaemonSet
+              labelSelector: app.kubernetes.io/name=tns-csi-driver
+            patch: |
+              - op: add
+                path: /spec/template/spec/dnsConfig
+                value:
+                  options:
+                    - name: ndots
+                      value: "1"
+          # The host PID and IPC namespaces only serve iSCSI (nsenter into the host's iscsid).
+          # NFS mounts from the plugin's own mount namespace: without them, the plugin cannot
+          # read the environment of every process of the node.
+          - target:
+              group: apps
+              kind: DaemonSet
+              labelSelector: app.kubernetes.io/name=tns-csi-driver,app.kubernetes.io/component=node
+            patch: |
+              - op: replace
+                path: /spec/template/spec/hostPID
+                value: false
+              - op: replace
+                path: /spec/template/spec/hostIPC
+                value: false
+  values:
+    # Written on each volume at its creation, filters the dashboard and the kubectl plugin. The
+    # name of the cluster: a cluster rebuilt from Git finds its volumes.
+    clusterID: kubecluster-01
+    truenas:
+      existingSecret: tns-csi-truenas
+    node:
+      # The host-networked node plugin cannot share the default CSI health port.
+      healthPort: 19808
+      resources:
+        limits:
+          cpu: null
+      # Talos has a read-only /etc; this trial has no iSCSI volumes.
+      iscsi:
+        enabled: false
+    controller:
+      dashboard:
+        enabled: true
+      resources:
+        limits:
+          cpu: null
+      metrics:
+        serviceMonitor:
+          enabled: true
+    # No CSI snapshots: they need a Full Admin key on TrueNAS. The NAS takes and backs up its own
+    # snapshots (docs/storage/nfs.md#answers).
+    snapshots:
+      enabled: false
+    storageClasses:
+      - name: truenas-nfs
+        enabled: true
+        protocol: nfs
+        pool: vault
+        parentDataset: workloads/kubernetes/tns.csi.io/nfs
+        server: nas-01-dmz.shelltopia.net
+        reclaimPolicy: Retain
+        allowVolumeExpansion: true
+        volumeBindingMode: Immediate
+        # Match the driver default key: nfsvers would be passed alongside vers.
+        mountOptions: [vers=4.2, hard]
+        # One dataset per PVC, named after it: a PVC recreated under the same name gets its
+        # dataset back, and the Backrest sources do not change (docs/storage/nfs.md#recovery-decisions).
+        # Kubernetes names cannot hold `_`: two PVCs never get the same name.
+        nameTemplate: '{{ .PVCNamespace }}_{{ .PVCName }}'
+        commentTemplate: '{{ .PVCNamespace }}/{{ .PVCName }}'
+        # The driver never deletes a dataset, even for a PV switched to Delete: a PVC recreated
+        # under the same name may be using it. A dataset is retired by hand on the NAS.
+        deleteStrategy: retain
+        parameters:
+          # NFS export ACLs take CIDRs: the ULA nodes subnet (docs/reference.md#addresses), the source
+          # of the mounts (docs/storage/bootstrap.md#7-dynamic-nfs-test).
+          nfsNetworks: 'fd38:4c4d:8f66:f::/64'
+          # Set at the creation of the dataset. The other properties are inherited: compression,
+          # recordsize (128K) and the encryption of `workloads`. Quoted: a bare off is a boolean.
+          zfs.atime: 'off'
+    sidecars:
+      provisioner:
+        resources:
+          limits:
+            cpu: null
+      attacher:
+        resources:
+          limits:
+            cpu: null
+      resizer:
+        resources:
+          limits:
+            cpu: null
+      nodeDriverRegistrar:
+        resources:
+          limits:
+            cpu: null
+      livenessprobe:
+        resources:
+          limits:
+            cpu: null

@@ -52,6 +52,8 @@ Every LoadBalancer Service pins its addresses (`lbipam.cilium.io/ips`), allocate
 | TCP and UDP 53, UDP 123 | Nodes → OPNsense (DNS, NTP) | [network](network/bootstrap.md#3-firewall) |
 | TCP and UDP 53 | Nodes → public resolvers of Cloudflare (DNS-01 checks of cert-manager) | [network](network/bootstrap.md#3-firewall) |
 | TCP 3493 | Nodes → NUT server | [network](network/bootstrap.md#3-firewall) |
+| TCP 2049 | Nodes → NAS (NFS 4.2: the static shares and the TNS CSI volumes), on the nodes subnet, from a port under 1024 | [storage](storage/nfs.md#storageclass) |
+| TCP 443 | TNS CSI controller (FQDN policy) and node plugins (host network) → TrueNAS API (`wss://`) | [storage](storage/nfs.md#answers) |
 | TCP 179 | Nodes → OPNsense (BGP) | [network](network/bootstrap.md#3-firewall) |
 | TCP 80 and 443, UDP 443 (internal Gateway only) | Clients → Gateways | [ingress](ingress/README.md#overview) |
 | TCP 8080 and 8443 | HAProxy → external Gateway (PROXY protocol, until `home` is migrated) | [ingress](ingress/README.md#ipv4-from-the-internet) |
@@ -59,6 +61,9 @@ Every LoadBalancer Service pins its addresses (`lbipam.cilium.io/ips`), allocate
 | TCP 3366 (LINSTOR satellite), 7000-7999 (DRBD), 9942 (drbd-reactor metrics) | Between the nodes | [storage](storage/README.md#decisions) |
 | TCP 30020 (NodePort), TCP and UDP 5001 (libp2p) | Node → local Spegel, Spegel → Spegel | [cluster](cluster/README.md#spegel) |
 | TCP 6443, TCP and UDP 53 (Talos host DNS) | Pods → nodes, the only node ports open to every pod (host firewall) | [cluster](cluster/README.md#network-policies) |
+| TCP 19808 | Kubelet → health probe of the TNS CSI node plugin (host network; 9808 is taken) | [storage](storage/bootstrap.md#7-dynamic-nfs-test) |
+| TCP 8080 | `VMAgent` → TNS CSI controller metrics | [storage](storage/bootstrap.md#8-tns-csi-dashboard-and-metrics) |
+| TCP 2137 | `internal` Gateway proxy → TNS CSI dashboard; direct traffic from `VMAgent` and the `external` proxy is denied | [storage](storage/bootstrap.md#8-tns-csi-dashboard-and-metrics) |
 | TCP 3366 | LINSTOR controller pod → satellites (host network) | [cluster](cluster/README.md#network-policies) |
 | TCP 3370 | LINSTOR clients, the `internal` Gateway proxy and `VMAgent` → controller (API, GUI and metrics); direct traffic from the `external` proxy is denied | [storage](storage/bootstrap.md#6-linstor-gui) |
 | TCP 4244 | Hubble Relay → Hubble server of each Cilium agent | [cluster](cluster/README.md#network-policies) |
@@ -81,6 +86,7 @@ Every namespace of `kubernetes/apps` has `kustomize.toolkit.fluxcd.io/prune: dis
 | `envoy-gateway-system` | Envoy Gateway | `restricted` | [ingress](ingress/README.md#envoy-gateway) |
 | `network` | The Gateways, the wildcard certificate, k8s-gateway, external-dns, cloudflare-ddns | `restricted` | [ingress](ingress/README.md), [dns](dns/README.md) |
 | `piraeus-datastore` | Piraeus/LINSTOR | `privileged` | [storage](storage/README.md#decisions) |
+| `tns-csi` | TNS CSI, the dynamic NFS volumes on the NAS (being tested) | `privileged` | [storage plan](storage/nfs.md#2-dynamic-nfs-volumes) |
 | `backups` | VolSync, `volsync-monitor`, the groupware NFS claim and future backup jobs | `restricted` | [backups](backups/README.md), [storage](storage/README.md#decisions) |
 | `media` | Media NFS claim and future media applications | `restricted` | [storage](storage/README.md#decisions) |
 | `observability` | `victoria-metrics-k8s-stack` (operator, `VMSingle`, `VLSingle`, `VMAgent`, `VMAlert`, `VMAlertmanager`, kube-state-metrics), Grafana, `prometheus-operator-crds`, the Vector aggregator. Deployed by stage ([status](observability/README.md#status)) | `restricted` | [observability](observability/README.md#network-and-pod-security) |
@@ -135,6 +141,8 @@ The class of each component and the why in [cluster](cluster/README.md#resources
 | `kubernetes` | `pocket-id-hubble` | Hubble UI, OIDC client of the Pocket ID used by Envoy (`username`: the client id, `credential`: the secret) | [cluster](cluster/README.md#network-policies) |
 | `kubernetes` | `pocket-id-goldilocks` | Goldilocks, OIDC client of the Pocket ID used by Envoy (`username`: the client id, `credential`: the secret) | [cluster](cluster/README.md#goldilocks) |
 | `kubernetes` | `pocket-id-linstor-gui` | LINSTOR GUI, OIDC client of the Pocket ID used by Envoy (`username`: the client id, `credential`: the secret) | [storage](storage/bootstrap.md#6-linstor-gui) |
+| `kubernetes` | `nas-01-tns-csi` | TNS CSI, TrueNAS API key (`username`: the TrueNAS user, `credential`: the key) | [storage plan](storage/nfs.md#2-dynamic-nfs-volumes) |
+| `kubernetes` | `pocket-id-tns-csi` | TNS CSI dashboard, OIDC client of the Pocket ID used by Envoy (`username`: the client id, `credential`: the secret) | [storage plan](storage/nfs.md#3-monitoring-and-administration) |
 | `kubernetes` | `pocket-id-flux` | Flux web UI, OIDC client of the Pocket ID used by flux-operator (`username`: the client id, `credential`: the secret) | [cluster](cluster/README.md#flux-web-ui) |
 | `kubernetes` | `pocket-id-headlamp` | Headlamp, OIDC client of the Pocket ID (`username`: the client id, also in `talos/vars.yaml`; `credential`: the secret) | [cluster](cluster/README.md#headlamp) |
 | `kubernetes` | `sw-01-mktxp`, `fw-01-opnsense-exporter`, `ap-01-snmp` | The exporters of the devices: MKTXP (*Login*: `username`, `password`), opnsense-exporter (`username`: the API key, `credential`: its secret), snmp-exporter (*API*, plus `privacy_key`) | [observability](observability/README.md#external-devices) |
