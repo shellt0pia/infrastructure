@@ -38,14 +38,13 @@ MINIJINJA_CONFIG_FILE = "{{ config_root }}/.minijinja.toml"
 
 # Python tools are installed in isolated environments with uv.
 "aqua:astral-sh/uv" = "latest"
-# The ansible-* executables come from the ansible-core dependency.
-"pypi:ansible" = "latest"
-"pypi:ansible-core" = "latest"
-"pypi:ansible-lint" = "latest"
+# The ansible-* executables come from ansible-core. The json_query filter needs jmespath.
+# yamllint, a linter of the CI (.github/workflows/lint.yml, with .yamllint.yml), comes from the
+# same environment: ansible-lint uses it, and a separate pypi:yamllint would add a second shim.
+"pypi:ansible" = { version = "latest", uvx_args = "--with-executables-from ansible-core,ansible-lint,yamllint --with jmespath" }
 # B2 CLI (tofu/README.md#setup, docs/backups/runbook.md): not in the aqua registry.
 "pypi:b2" = "latest"
-# Linters of the CI (.github/workflows/lint.yml), with .yamllint.yml and .markdownlint.yml.
-"pypi:yamllint" = "latest"
-# markdownlint-cli2 is only published on npm: it runs with the Node of the system.
+# markdownlint-cli2, the other linter of the CI (with .markdownlint.yml), is only published on
+# npm: it runs with the Node of the system.
 "npm:markdownlint-cli2" = "latest"
 "npm:@devcontainers/cli" = "latest"
