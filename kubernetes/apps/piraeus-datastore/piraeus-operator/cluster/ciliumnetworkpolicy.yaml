@@ -13,3 +13,14 @@ spec:
   ingress:
     - fromEntities:
         - remote-node
+  # Block the external Gateway proxy's direct path to the GUI and API. Do not deny VMAgent
+  # here: LINSTOR serves /metrics on the same port (docs/storage/bootstrap.md#6-linstor-gui).
+  ingressDeny:
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: envoy-gateway-system
+            gateway.envoyproxy.io/owning-gateway-name: external
+      toPorts:
+        - ports:
+            - port: "3370"
+              protocol: TCP

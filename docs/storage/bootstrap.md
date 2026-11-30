@@ -364,7 +364,7 @@ Only for a cluster bootstrapped before the storage was added: the nodes need the
 
 ## 6. LINSTOR GUI
 
-The Flux Kustomization `linstor-gui` exposes `https://linstor.shelltopia.org/ui/` on the `internal` Gateway. The same `SecurityPolicy` protects `/ui`, `/v1`, `/api` and the OIDC callback and logout paths. `/metrics` is not routed. Controller Auth and LINSTOR tokens remain disabled for existing clients ([decisions](README.md#decisions)).
+The Flux Kustomization `linstor-gui` exposes `https://linstor.shelltopia.org/ui/` on the `internal` Gateway. The same `SecurityPolicy` protects `/ui`, `/v1` and the OIDC callback and logout paths. `/api` (LINSTOR Gateway, not deployed) and `/metrics` are not routed. Controller Auth and LINSTOR tokens remain disabled for existing clients ([decisions](README.md#decisions)).
 
 Before rolling out, follow the [ingress procedure](../ingress/runbook.md#a-ui-without-a-login-of-its-own):
 
@@ -375,3 +375,4 @@ Before rolling out, follow the [ingress procedure](../ingress/runbook.md#a-ui-wi
 - [x] **Paths.** In a signed-in browser, check that all GUI requests succeed through `/ui/` and `/v1`. From a fresh session, both `/ui/` and `/v1/nodes` must redirect to Pocket ID, not return controller data. `/metrics` must not be routed.
 - [x] **Access.** Check the policy is accepted, an administrator can sign in and view nodes, pools and volumes, and an unauthenticated or unauthorized user cannot access the GUI or its API. Test without making storage changes.
 - [x] **Bypasses.** Check the route is attached only to the `internal` Gateway, review network policies and Kubernetes access to the controller Service and port-forward, and verify that the intended external access cannot bypass OIDC. OIDC does not protect direct cluster access to the API.
+- [ ] **Direct access and metrics.** After reconciliation, Hubble shows the direct connections of the `external` Gateway proxy to the controller on TCP 3370 dropped. `VMAgent` still scrapes `/metrics` on that port, the GUI works through `internal` with OIDC, and the CSI clients reach the controller. `VMAgent` keeps a direct access to the GUI and the API: they share the port with the metrics.

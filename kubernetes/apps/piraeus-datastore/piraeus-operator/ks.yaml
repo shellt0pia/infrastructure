@@ -55,3 +55,25 @@ spec:
     name: piraeus-operator
   targetNamespace: piraeus-datastore
   wait: true
+---
+# Keep the GUI separate so storage does not wait for the Gateway or the GUI's OIDC client.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: linstor-gui
+spec:
+  dependsOn:
+    - name: piraeus-cluster
+    - name: gateways
+      namespace: network
+    - name: external-secrets-stores
+      namespace: external-secrets
+  interval: 1h
+  path: ./kubernetes/apps/piraeus-datastore/piraeus-operator/gui
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  targetNamespace: piraeus-datastore
+  wait: true
