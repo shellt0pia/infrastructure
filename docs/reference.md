@@ -112,8 +112,9 @@ The class of each component and the why in [cluster](cluster/README.md#resources
 | Client `headlamp` | Confidential, PKCE, callback `https://headlamp.shelltopia.org/oidc-callback`, item `pocket-id-headlamp`. Its id also an audience in Talos, `oidc.headlamp_client_id` | [cluster](cluster/README.md#headlamp) |
 | Group `kubernetes_admins` | `oidc:kubernetes_admins`, `cluster-admin`. Also lets in Hubble UI and Goldilocks, and `GrafanaAdmin` in Grafana | [cluster](cluster/README.md#oidc-authentication) |
 | Group `kubernetes_viewers` | `oidc:kubernetes_viewers`, `view` and `oidc:cluster-view` (read only). Also in the Flux web UI and Headlamp, read only, and `Viewer` in Grafana | [cluster](cluster/README.md#oidc-authentication) |
-| `kubeconfig` | OIDC, at the root, `just talos kubeconfig` | [runbook](cluster/runbook.md#logging-in) |
-| `kubeconfig-admin` | `system:masters`, at the root, `just bootstrap kubeconfig`, deleted after use | [runbook](cluster/runbook.md#break-glass) |
+| `kubeconfig` | OIDC, `~/.config/kube/config`, `just talos kubeconfig` | [runbook](cluster/runbook.md#logging-in) |
+| Admin kubeconfig | `system:masters`, `~/.config/kube/admin`, `just bootstrap kubeconfig`, deleted after use | [runbook](cluster/runbook.md#break-glass) |
+| `talosconfig` | `~/.config/talos/config`, `just talos talosconfig` | [talos](../talos/README.md) |
 
 ## 1Password items
 

@@ -44,7 +44,7 @@ A missing tool is installed by the user (`mise install`), not by the agent.
 
 ## Files
 
-- `kubeconfig` (OIDC, tokens of the user), `kubeconfig-admin` (admin, `system:masters`, only for the bootstrap and the break-glass) and `talosconfig` at the root hold credentials of the cluster: generated, ignored by Git, never read, printed or committed. Same for the generated `ansible/files/coreos/*.bu` and `*.ign`.
+- `~/.config/kube/config` (OIDC, tokens of the user), `~/.config/kube/admin` (admin, `system:masters`, only for the bootstrap and the break-glass) and `~/.config/talos/config` hold credentials of the cluster: generated outside the repository, never read, printed or copied into it. Same for the generated `ansible/files/coreos/*.bu` and `*.ign`, ignored by Git.
 - The dev container (`.devcontainer/`) is a light sandbox for Zed and the agents: the repository, the socket of the SSH agent (1Password) and the extra socket of the GPG agent of the host (signs, exports no key), nothing else of `$HOME`. It does not replace the rules above.
 - Temporary files (rendered charts, test outputs) go in `.scratch/`, ignored by Git.
 

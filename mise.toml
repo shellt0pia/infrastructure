@@ -2,8 +2,8 @@
 # Versions are updated by Renovate.
 
 [env]
-KUBECONFIG = "{{ config_root }}/kubeconfig"
-TALOSCONFIG = "{{ config_root }}/talosconfig"
+KUBECONFIG = "{{ xdg_config_home }}/kube/config"
+TALOSCONFIG = "{{ xdg_config_home }}/talos/config"
 MINIJINJA_CONFIG_FILE = "{{ config_root }}/.minijinja.toml"
 
 [tools]

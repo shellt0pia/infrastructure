@@ -61,7 +61,7 @@ Expected: the `READY` column is `True`.
 The service is down, the account is locked, or the workstation token was revoked.
 
 - **The cluster keeps running.** The Secrets that External Secrets already created stay in place, the ExternalSecrets only fail to refresh until the service is back (`kubectl get externalsecrets -A`). Nothing new can be synced meanwhile: a new application, a rotated token.
-- **The workstation loses every recipe that reads 1Password**: all the `just talos`, `just bootstrap`, `just tofu` and `just kube volsync-*` recipes. `kubectl`, `talosctl` and `flux` keep working with the `kubeconfig` and `talosconfig` already at the root of the repository (generated, not in Git).
+- **The workstation loses every recipe that reads 1Password**: all the `just talos`, `just bootstrap`, `just tofu` and `just kube volsync-*` recipes. `kubectl`, `talosctl` and `flux` keep working with the kubeconfig and the talosconfig already in `~/.config/kube/config` and `~/.config/talos/config` (generated, not in Git).
 - **Nothing can be rebuilt nor restored.** The Talos secrets bundle (the PKI of the cluster) and the restic passwords only exist in 1Password: no [rebuild of a node or of the cluster](../backups/runbook.md#full-rebuild), no [restore](../backups/runbook.md#recipes). There is no copy elsewhere yet ([open point](evaluations.md#open-points)).
 
 A revoked or expired workstation token only needs the [rotation](#rotating-the-workstation-token). If the revocation follows a suspicion of compromise, see the [compromised cluster](../backups/runbook.md#ransomware-or-compromised-cluster) procedure.

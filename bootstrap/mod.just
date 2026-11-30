@@ -6,11 +6,11 @@ set quiet
 set script-interpreter := ['bash', '-euo', 'pipefail']
 set shell := ['bash', '-euo', 'pipefail', '-c']
 
-export TALOSCONFIG := justfile_directory() / "talosconfig"
+export TALOSCONFIG := config_directory() / "talos" / "config"
 # The admin kubeconfig (system:masters): Flux has not created the bindings of the OIDC groups yet
 # (docs/cluster/README.md#oidc-authentication). Deleted after use; `just talos kubeconfig` writes
 # the OIDC one.
-export KUBECONFIG := justfile_directory() / "kubeconfig-admin"
+export KUBECONFIG := config_directory() / "kube" / "admin"
 
 just := quote(just_executable()) + " --justfile " + quote(justfile())
 vars := justfile_directory() / "talos" / "vars.yaml"
@@ -50,9 +50,10 @@ etcd:
         sleep 10
     done
 
-[doc('Fetch the admin kubeconfig (kubeconfig-admin) at the repository root')]
+[doc('Fetch the admin kubeconfig (~/.config/kube/admin)')]
 kubeconfig:
     {{ just }} log info "Running stage..." stage "{{ recipe_name() }}"
+    mkdir -p "$(dirname "$KUBECONFIG")"
     mapfile -t fqdns < <({{ just }} talos node-fqdns)
     until talosctl --nodes "${fqdns[0]}" kubeconfig --force --force-context-name '{{ cluster_name }}' "$KUBECONFIG"; do
         {{ just }} log info "Waiting for the kubeconfig to be available..." stage "{{ recipe_name() }}"

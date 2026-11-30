@@ -5,7 +5,9 @@ set quiet
 set script-interpreter := ['bash', '-euo', 'pipefail']
 set shell := ['bash', '-euo', 'pipefail', '-c']
 
-export TALOSCONFIG := justfile_directory() / "talosconfig"
+# Out of the repository: the agents of the dev container cannot read them (.devcontainer/).
+export TALOSCONFIG := config_directory() / "talos" / "config"
+kubeconfig := config_directory() / "kube" / "config"
 
 just := quote(just_executable()) + " --justfile " + quote(justfile())
 vars := source_directory() / "vars.yaml"
@@ -80,10 +82,11 @@ diff:
         {{ just }} --yes talos apply-node "$node" --dry-run
     done
 
-[doc('Generate the talosconfig client file at the repository root')]
+[doc('Generate the talosconfig client file (~/.config/talos/config)')]
 talosconfig:
     secrets="$(mktemp)"
     trap 'rm -f "$secrets"' EXIT
+    mkdir -p "$(dirname "$TALOSCONFIG")"
     op document get '{{ op_item }}' --vault '{{ op_vault }}' > "$secrets"
     {{ just }} talos gen-config "$secrets" --output-types talosconfig --output "$TALOSCONFIG" --force
     mapfile -t fqdns < <({{ just }} talos node-fqdns)
@@ -96,7 +99,7 @@ talosconfig:
 # (~/.kube/cache/oidc-login). `Never`: kubelogin reads no stdin with the browser login, and
 # kubectl keeps its own (`kubectl apply -f -`). The admin kubeconfig, for the break-glass and the
 # bootstrap: `just bootstrap kubeconfig` (docs/cluster/runbook.md#break-glass).
-[doc('Generate the OIDC kubeconfig at the repository root')]
+[doc('Generate the OIDC kubeconfig (~/.config/kube/config)')]
 kubeconfig:
     name="$(yq -r '.cluster.name' '{{ vars }}')"
     endpoint="$(yq -r '.cluster.endpoint' '{{ vars }}')"
@@ -119,8 +122,9 @@ kubeconfig:
         --exec-arg=--oidc-extra-scope=offline_access >/dev/null
     kubectl config set-context "$name" --cluster="$name" --user=oidc >/dev/null
     kubectl config use-context "$name" >/dev/null
-    mv "$tmp/kubeconfig" '{{ justfile_directory() }}/kubeconfig'
-    echo "kubeconfig written to {{ justfile_directory() }}/kubeconfig"
+    mkdir -p "$(dirname '{{ kubeconfig }}')"
+    mv "$tmp/kubeconfig" '{{ kubeconfig }}'
+    echo "kubeconfig written to {{ kubeconfig }}"
 
 [doc('Upgrade Talos on a node to the version and schematic of the repository')]
 [confirm('Upgrade Talos on ' + node + '? [y/N]')]

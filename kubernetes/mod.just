@@ -5,7 +5,7 @@ set quiet
 set script-interpreter := ['bash', '-euo', 'pipefail']
 set shell := ['bash', '-euo', 'pipefail', '-c']
 
-export KUBECONFIG := justfile_directory() / "kubeconfig"
+export KUBECONFIG := config_directory() / "kube" / "config"
 
 just := quote(just_executable()) + " --justfile " + quote(justfile())
 

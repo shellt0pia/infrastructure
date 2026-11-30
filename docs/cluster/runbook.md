@@ -4,7 +4,7 @@ Day-to-day operations on the cluster. Architecture: [README.md](README.md).
 
 ## Logging in
 
-`kubectl` logs in with the Pocket ID ([README](README.md#oidc-authentication)). `mise` points `KUBECONFIG` to `kubeconfig` at the root.
+`kubectl` logs in with the Pocket ID ([README](README.md#oidc-authentication)). `mise` points `KUBECONFIG` to `~/.config/kube/config`.
 
 - [ ] **Write the kubeconfig**, once per workstation, again when the endpoint, the CA or the client change (no call to the cluster):
 
@@ -25,7 +25,7 @@ Day-to-day operations on the cluster. Architecture: [README.md](README.md).
   kubectl --server https://kube-0X.shelltopia.net:6443 --tls-server-name kubecluster-01.shelltopia.net auth whoami
   ```
 
-  Expected: the dry-run shows the change only, never the `anonymous` block removed ([talos](../../talos/README.md#gotchas)); then `oidc:<username>` and its groups. If the API server of the node does not come back, revert the patch and apply it again on this node, with `kubeconfig-admin` through the other one ([below](#break-glass)).
+  Expected: the dry-run shows the change only, never the `anonymous` block removed ([talos](../../talos/README.md#gotchas)); then `oidc:<username>` and its groups. If the API server of the node does not come back, revert the patch and apply it again on this node, with the admin kubeconfig through the other one ([below](#break-glass)).
 
 ## The `just kube` recipes
 
@@ -227,17 +227,17 @@ If the `sync.ref` of the `flux-instance` HelmRelease pushed to GitHub is not the
 
 When the OIDC login fails for everyone: the Pocket ID down, a wrong authentication config, the bindings deleted. The admin kubeconfig (`system:masters`) goes through the Talos API, with the `talosconfig`, not through the Pocket ID ([README](README.md#oidc-authentication)).
 
-- [ ] **Write it**, at the root, ignored by Git:
+- [ ] **Write it**, in `~/.config/kube/admin`:
 
   ```sh
   just bootstrap kubeconfig
-  KUBECONFIG=kubeconfig-admin kubectl auth whoami
+  KUBECONFIG=~/.config/kube/admin kubectl auth whoami
   ```
 
-  Expected: `admin`, groups `system:masters` and `system:authenticated`. Then `KUBECONFIG=kubeconfig-admin` before each command. The `just bootstrap` recipes use it already.
+  Expected: `admin`, groups `system:masters` and `system:authenticated`. Then `KUBECONFIG=~/.config/kube/admin` before each command. The `just bootstrap` recipes use it already.
 
 - [ ] **Delete it** once done: its certificate stays valid for a year, and Kubernetes revokes no certificate.
 
   ```sh
-  rm kubeconfig-admin
+  rm ~/.config/kube/admin
   ```

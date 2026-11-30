@@ -18,6 +18,7 @@ ansible/files/coreos/*.bu
 ansible/files/coreos/*.ign
 
 # Kubernetes
+# The credentials live in ~/.config/kube and ~/.config/talos: these entries only catch an old path.
 talosconfig
 kubeconfig
 kubeconfig-admin

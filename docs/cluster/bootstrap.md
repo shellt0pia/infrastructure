@@ -87,7 +87,7 @@ These checks have no impact on the nodes.
   just bootstrap apps
   ```
 
-  The bootstrap works with the admin kubeconfig, `kubeconfig-admin`: Flux has not created the bindings of the OIDC groups yet. On a running cluster, a single stage (`crds`, `apps`) needs it too: `just bootstrap kubeconfig` first, and `rm kubeconfig-admin` after ([runbook](runbook.md#break-glass)). The checks below use the OIDC `kubeconfig` once the [OIDC login](#oidc-authentication) is checked, `kubeconfig-admin` before.
+  The bootstrap works with the admin kubeconfig, `~/.config/kube/admin` (`kubeconfig-admin` at the root until 2026-11): Flux has not created the bindings of the OIDC groups yet. On a running cluster, a single stage (`crds`, `apps`) needs it too: `just bootstrap kubeconfig` first, and `rm ~/.config/kube/admin` after ([runbook](runbook.md#break-glass)). The checks below use the OIDC kubeconfig once the [OIDC login](#oidc-authentication) is checked, the admin one before.
 
 - [x] **Checks of each node:** [nodes/bootstrap.md](../nodes/bootstrap.md#4-checks-after-the-bootstrap).
 
