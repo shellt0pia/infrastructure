@@ -1,85 +1,69 @@
 # Roadmap
 
-What is left to build on the Kubernetes cluster, and the questions still open. The decisions already made are in the `README.md` of each [topic](README.md#topics). The manual steps of the first bootstrap are in [first-bootstrap.md](first-bootstrap.md).
+What is left to build on the Kubernetes cluster, and the questions still open. The decisions already made are in the `README.md` of each [topic](README.md#topics), with the status of each part. The manual steps of the first bootstrap are in [first-bootstrap.md](first-bootstrap.md). What is done is not listed here.
 
 ## Current state
 
 | Area | Status |
 | --- | --- |
-| Talos machine configs (`talos/`) | Done: Secure Boot, TPM disk encryption, disks and NIC selectors, dynamic network, NTP, NUT, watchdog, i915, DRBD, image verification. Pod Security `restricted` by default, not applied yet ([checks](cluster/bootstrap.md#pod-security)). |
-| Bootstrap (`bootstrap/`, `just bootstrap cluster`) | Done: Cilium (+ BGP and LB pools), CoreDNS, External Secrets, Flux. Spegel added, not run yet. |
-| GitOps (`kubernetes/apps`) | In use: Flux, External Secrets, Cilium, CoreDNS, cert-manager, Envoy Gateway and the Gateways, the application DNS, the storage, the backups and Reloader. Spegel added, [checks](cluster/bootstrap.md#spegel) not run yet. Cilium network policies enforced. The status of each is in its [topic](README.md#list). |
+| Talos machine configs (`talos/`) | Done: Secure Boot, TPM disk encryption, disks and NIC selectors, dynamic network, NTP, NUT, watchdog, i915, DRBD, image verification, Pod Security `restricted` by default ([checks](cluster/bootstrap.md#pod-security)), kubelet serving certificates, OIDC authentication. |
+| Bootstrap (`bootstrap/`, `just bootstrap cluster`) | Done: Cilium (+ BGP and LB pools), CoreDNS, Spegel, kubelet-csr-approver, External Secrets, Flux, and the CRDs of the monitors. |
+| GitOps (`kubernetes/apps`) | In use: the bootstrap components, cert-manager, Envoy Gateway and the Gateways, the application DNS, the storage (LINSTOR, static NFS, TNS CSI), the backups of the volumes (VolSync), the observability stack (stages 1 to 5) and the cluster tools (metrics-server, VPA, Goldilocks, Reloader, Headlamp, the Flux web UI). Cilium network policies enforced. The status of each is in its [topic](README.md#list). |
 | OpenTofu (`tofu/`) | States in B2 (encrypted, no locking). `backblaze`: buckets and keys of the backups, applied, keys pushed to 1Password. `cloudflare`: records not managed from the cluster (mail, CAA, PikaPods), SSL settings and DNSSEC, applied. |
-| First bootstrap | In progress, with kube-01 and kube-03 only. |
+| First bootstrap | In progress, with kube-01 and kube-03 only. No application migrated yet. |
 
 ## Order of work
 
-The sections of [To implement](#to-implement) are by topic, in the order they are first needed. What is done is tracked in the status of each topic, and the detail of each step in its `bootstrap.md`: only what is left is listed here.
+The sections of [To implement](#to-implement) are by topic, in the order they are first needed. The detail of each step is in the `bootstrap.md` of its topic.
 
-1. **Platform, before the applications move.** Everything that is cheap to do on an empty cluster and painful to retrofit on 30 applications:
-   - [Observability](#observability): metrics, Flux notifications, alerting, logs.
-   - [Cluster tools](#cluster-tools): resource and priority conventions, kubelet certificates and metrics-server, Headlamp, the Flux web UI and OIDC.
-   - [Backups](#backups): NAS data (independent of the cluster, can be done at any time) and PostgreSQL.
-   - [Storage](#storage): NFS access to the NAS.
-   - [PostgreSQL](#postgresql): CloudNativePG, before the applications that have a database.
+1. **Platform, before the applications move.** What is cheap to do on an empty cluster and painful to retrofit on 30 applications:
+   - [Backups](#backups): NAS data with Backrest (independent of the cluster, also needed by the dynamic NFS checks).
+   - [Storage](#storage): the last checks of the dynamic NFS, before Nextcloud and Immich.
+   - [PostgreSQL](#postgresql): CloudNativePG and its backups, before the applications that have a database.
+   - [Ingress](#ingress): the pinned addresses of the Gateways.
+   - The follow-up passes of [Observability](#observability) and [Cluster tools](#cluster-tools) (alert noise, volume and resource sizes).
 2. **[Migration](#migration).** `home` first (it becomes kube-02, and the 2-node etcd has no fault tolerance until then), then the Hetzner VM.
-3. **After kube-02 joins.** The items marked *once kube-02 joins*: [Storage](#storage) and [Backups](#backups) tests, the end of the [Ingress](#ingress) migration, the descheduler, and the whole of [Upgrades](#upgrades) (PDBs, power outage test, Renovate, tuppr), then the first Talos upgrades.
+3. **After kube-02 joins.** The items marked *once kube-02 joins*: [Observability](#observability), [Storage](#storage) and [Backups](#backups) tests, the end of the [Ingress](#ingress) migration, the descheduler, and the whole of [Upgrades](#upgrades) (PDBs, power outage test, Renovate, tuppr), then the first Talos upgrades.
 4. **Later.** [Kubernetes recipes](#kubernetes-recipes) and [Remote node management](#remote-node-management).
 
 ## To implement
 
 ### Observability
 
-Architecture and status: [observability/README.md](observability/README.md#status), the stages in [observability/bootstrap.md](observability/bootstrap.md). The stack: `victoria-metrics-k8s-stack` (operator, `VMSingle`, `VLSingle`, `VMAgent`, `VMAlert`, `VMAlertmanager`, kube-state-metrics, node-exporter, default rules and dashboards), Grafana as its own release, Vector for all the logs, Alertmanager to Pushover. Grafana logs in through the Pocket ID only, no local account. Order: Alertmanager and the Flux notifications, then the metrics, then the logs (before enforcing the network policies), the rules and the dead man's switch, and the external devices.
+Architecture and status: [observability/README.md](observability/README.md#status), the stages in [observability/bootstrap.md](observability/bootstrap.md). Stages 1 to 5 are deployed.
 
-- [x] Alertmanager and Flux notifications ([stage 1](observability/bootstrap.md#1-operator-alertmanager-flux-notifications)): the release of the stack with the operator and the `VMAlertmanager` only (two replicas, Pushover the only channel, `critical` priority 1, `warning` priority 0, `info` dropped). Flux: a `Provider` of type `alertmanager` and an `Alert` of the notification controller for the failed reconciliations, in every namespace (component `flux-alerts`); it has no Pushover provider, and its events have no end time, hence `resolve_timeout: 1h`. Replaced at stage 4 by rules on the metrics of the flux-operator ([alerting](observability/README.md#alerting)): the component, its network policy and `resolve_timeout` removed.
-- [x] Metrics ([stage 2](observability/bootstrap.md#2-metrics)), written, not deployed: `prometheus-operator-crds` (Flux application and bootstrap CRDs, `just bootstrap crds` before the push), then in the stack `VMSingle` (50 Gi, 90 days), `VMAgent` (two replicas), kube-state-metrics, node-exporter, the control plane scrapes (etcd `:2381` by a `VMNodeScrape`, scheduler and controller-manager bound to `0.0.0.0`), and the Grafana release. Network policies: the scraper to every pod in `kubernetes/apps/kube-system/cilium/policies/baseline.yaml`, and to the node ports it scrapes in `host.yaml`.
-  - The monitors already prepared enabled: cert-manager, External Secrets, flux-operator, Spegel, Reloader, external-dns, k8s-gateway.
-  - The others added: Cilium agent, Cilium operator and Hubble, CoreDNS, a `PodMonitor` for the Flux controllers, Piraeus (LINSTOR, drbd-reactor), VolSync, Envoy Gateway.
-  - The Hubble metrics (`drop` and `policy`, with `sourceContext` and `destinationContext` set to `workload-name|app|reserved-identity`), and the dashboard of the denied flows.
-- [x] Logs ([stage 3](observability/bootstrap.md#3-logs)): `VLSingle` (30 Gi, 30 days), Vector (an agent on each node and a two-replica aggregator for the syslog of the devices), and the Talos service and kernel logs sent over TCP (`machine.logging` / `KmsgLogConfig`) to the agent of the node, through its hostPorts on `127.0.0.1`. The agent also ships the denied flows exported by Hubble (`/var/run/cilium/hubble/events*.log` on each node, JSON lines, [cluster](cluster/README.md#network-policies)), so that they can be searched by namespace before and after the network policies are enforced.
-- [x] Rules and dead man's switch ([stage 4](observability/bootstrap.md#4-alert-rules-and-the-dead-mans-switch)): `VMAlert` (two replicas) with the default rules of the stack, the mixins of cert-manager, CoreDNS and Cilium (fetched by the sync-job of the stack), the upstream rules of Piraeus (`config/extras/monitoring/alerts.yaml` of the operator, at the tag of the chart: DRBD and LINSTOR resources, the thin pool), and rules for the failures specific to this cluster: certificates close to expiry (a `critical` on top of the mixin), `volsync_volume_out_of_sync` and late or paused backups ([backups](backups/README.md#monitoring)), Flux resources not `Ready` (`flux_resource_info` of the flux-operator, pushed with 4a), the LINSTOR thin pool filling up (a `critical` on top of the upstream rule), flows denied by the network policies (the Hubble verdicts only, `hubble_policy_verdicts_total` with `action="audit"` while in audit mode, then `action="dropped"`; no `hubble_drop_total`, which has no namespace), errors of Vector, and the SELinux denials on unlabeled volumes (LogsQL). The `Watchdog` alert pinged to healthchecks.io every minute, so that a silent Alertmanager is noticed.
-- [ ] Two weeks after stage 4: the noise-tuning pass of the alerts ([open points](observability/evaluations.md#open-points)), and the volume sizes checked against the growth. Then remove `volsync-monitor` and its healthchecks.io check, replaced by the VolSync alerts ([backups](backups/README.md#monitoring)).
-- [x] External devices ([stage 5](observability/bootstrap.md#5-external-devices), [README](observability/README.md#external-devices), [points to verify](observability/evaluations.md#to-verify)): metrics and logs of OPNsense, the MikroTik switch and the Grandstream access point, the syslog of the NAS, the UPS (`nut_exporter`, MKTXP, `os-node_exporter` and `opnsense-exporter`, `snmp_exporter` for the access point, syslog), and HTTP checks of Uptime Kuma and Pocket ID (hosted at PikaPods). The scrapers with egress policies by FQDN. The NAS metrics come with the NAS platform work ([Backups](#backups)), `gw-01` with the LTE backup.
-- [ ] Once kube-02 joins: enable `KubeCPUOvercommit` and `KubeMemoryOvercommit` again, and test the loss of a node holding `VMSingle` or `VLSingle` (no gap in the data, Grafana back in a few minutes).
+- [ ] The noise pass of the alerts, two weeks after stage 4 ([stage 4](observability/bootstrap.md#4-alert-rules-and-the-dead-mans-switch), [open points](observability/evaluations.md#open-points)), and the volume sizes checked against the growth. Then remove `volsync-monitor` and its healthchecks.io check, replaced by the VolSync alerts ([backups](backups/README.md#monitoring)).
+- [ ] The alert pass of the external devices, from the measures of the week ([stage 5](observability/bootstrap.md#5-external-devices)).
+- [ ] The NAS metrics (`node_exporter`, `smartctl_exporter`), with the NAS platform work ([Backups](#backups)); `gw-01` with the [LTE backup](network/lte-backup.md).
+- [ ] Once kube-02 joins: enable `KubeCPUOvercommit` and `KubeMemoryOvercommit` again, and test the loss of a node holding `VMSingle` or `VLSingle` (no gap in the data, Vector delivering its buffer, Grafana back in a few minutes).
 
 ### Cluster tools
 
-- [x] Resource requests and limits on every workload, and `PriorityClass`es so that the storage (LINSTOR, DRBD) and network (Cilium, CoreDNS, Envoy) components win against the applications under memory pressure. Done: the [convention](conventions.md#resources-and-priorities), the class `infrastructure` and the alerts `ContainerWithoutMemoryLimit` and `ContainerOOMKilled`, deployed on 2026-11-13; the VPA recommender and Goldilocks, deployed on 2026-11-13 ([cluster](cluster/README.md#goldilocks)); every component sized from its usage and classed on 2026-11-14 ([plan](cluster-tools.md#3-sizing)). Left: the check of the usage two weeks later.
-- [x] kubelet serving certificates and metrics-server. Deployed on 2026-11-13: `serverTLSBootstrap` with `kubelet-csr-approver`, the kubelets verified by the API server, metrics-server and `VMAgent`, and metrics-server verified by the API server ([cluster](cluster/README.md#kubelet-serving-certificates), [checks](cluster/bootstrap.md#metrics-server), [plan](cluster-tools.md)).
-  - metrics-server serves `kubectl top`, the VPA recommender, Headlamp and later the descheduler. It is not a source for the monitoring stack, which scrapes the kubelets itself.
-- [x] Web UI to view the cluster, with simple actions (restart a workload, look at logs and events): Headlamp (kubernetes-sigs), chosen. Flux has its own UI (next item), so no Flux plugin. Done on 2026-11-14, checked with an admin ([cluster](cluster/README.md#headlamp), [checks](cluster/bootstrap.md#headlamp), [plan](cluster-tools.md#5-flux-web-ui-and-headlamp)). Left: the login of a viewer, once an account exists (its rights checked with `kubectl auth can-i`).
-  - Why: general purpose, plugins, native OIDC login, and the actions follow the RBAC of the logged-in user, so the pod itself needs no rights.
-  - Not chosen: Kubernetes Dashboard (retired, repository archived in `kubernetes-retired` in January 2026), Rancher and Portainer (much heavier than needed).
-  - Exposure: `headlamp.shelltopia.org`, the route of the chart on the `internal` Gateway only, never on the external one. Login with OIDC ([cluster](cluster/README.md#oidc-authentication)): no basic authentication, no static token. No plugin.
-  - RBAC: the OIDC groups of the [cluster](cluster/README.md#oidc-authentication), never users; the ServiceAccount of Headlamp has no rights. `kubernetes_viewers` is read only (`view`: the logs and events included; `oidc:cluster-view`: the nodes, the volumes, the CRDs), the restarts are for `kubernetes_admins`. Its own client in the Pocket ID (confidential, PKCE), its audience added to the authentication config (`audienceMatchPolicy: MatchAny`).
-- [x] Flux web UI: the Flux Status web interface of flux-operator, already running in the operator pod (`web.enabled`, chart default), to follow the Kustomizations and HelmReleases and reconcile, suspend or resume them. Done on 2026-11-14, checked with an admin ([cluster](cluster/README.md#flux-web-ui), [checks](cluster/bootstrap.md#flux-web-ui), [plan](cluster-tools.md#5-flux-web-ui-and-headlamp)). Left: the login of a viewer, once an account exists, and the notification link, at the next `FluxResourceNotReady`.
-  - Why: made for Flux (dependencies, history, sources), shipped with the operator, nothing more to deploy. Rather than the Flux plugin of Headlamp.
-  - Exposure: `flux.shelltopia.org`, an `HTTPRoute` on the `internal` Gateway to the `flux-operator` Service (port 9080), in the Kustomization `flux-operator-web` with the config. No network policy to add: the baseline already lets the Gateways reach every pod. Never on the external Gateway.
-  - Login with OIDC on the Pocket ID ([cluster](cluster/README.md#oidc-authentication)), a confidential client, configured in flux-operator. The actions impersonate the logged-in user and its groups, prefixed `oidc:` (`userActions.access: Impersonated`), so the `ClusterRoleBinding`s of the OIDC groups apply: the reconcile, suspend and resume for `kubernetes_admins`. The roles of the chart are not created (`flux-web-user` reads the Secrets).
-  - Links in the Flux notifications: the failed resources of the namespace (`/resources?namespace=<namespace>&status=Failed`) as the last line of the Pushover message of `FluxResourceNotReady`, Grafana kept in `url` ([alerting](observability/README.md#alerting)). Only reachable where the `internal` Gateway is.
-- [x] Kubernetes OIDC authentication with the Pocket ID (hosted on PikaPods), for `kubectl`. Done on 2026-11-14 ([cluster](cluster/README.md#oidc-authentication), [checks](cluster/bootstrap.md#oidc-authentication), [plan](cluster-tools.md#4-oidc-authentication)): the `KubeAuthenticationConfig` of Talos, the public client `kubelogin`, the groups `kubernetes_admins` (`cluster-admin`) and `kubernetes_viewers` (`view`), prefixed `oidc:`. The `just` recipes use the OIDC `kubeconfig`, but the bootstrap: `kubeconfig-admin`, also the break-glass, deleted after use. Headlamp and the Flux web UI follow, each with its client and audience.
-  - Gain: no long-lived `cluster-admin` client certificate on the workstation (the one from `talosctl kubeconfig` is valid one year), and rights by group.
-  - Never bind a resource the cluster itself needs (Flux, ESO) to an OIDC identity: with PikaPods down, no OIDC login is possible.
-- [ ] Once kube-02 joins: descheduler and `topologySpreadConstraints`: spread the replicas of an application over the nodes, and rebalance the pods after a node comes back (reboot, upgrade, kube-02 joining). To be coherent with the LINSTOR volumes (the pod should follow a replica) and the `ImageLocality` choice of Spegel. Also `RemoveFailedPods` for the pods left `Failed` by a node shutdown ([cluster](cluster/evaluations.md#open-points)).
+Plan: [cluster-tools.md](cluster-tools.md).
+
+- [ ] The check of the resource usage two weeks after the sizing of 2026-11-14 ([plan](cluster-tools.md#3-sizing)).
+- [ ] Once a viewer account exists: its login in Headlamp and in the Flux web UI, its rights checked with `kubectl auth can-i` ([Headlamp](cluster/bootstrap.md#headlamp), [Flux web UI](cluster/bootstrap.md#flux-web-ui)).
+- [ ] At the next `FluxResourceNotReady`: the link of the Flux web UI at the end of the Pushover message ([checks](cluster/bootstrap.md#flux-web-ui)).
+- [ ] Once kube-02 joins: descheduler and `topologySpreadConstraints`: spread the replicas of an application over the nodes, and rebalance the pods after a node comes back (reboot, upgrade, kube-02 joining). To be coherent with the LINSTOR volumes (the pod should follow a replica) and the `ImageLocality` choice of Spegel. Also `RemoveFailedPods` for the pods left `Failed` by a node shutdown ([plan](cluster-tools.md#6-descheduler), [cluster](cluster/evaluations.md#open-points)).
 
 ### Backups
 
-Architecture and status: [backups/README.md](backups/README.md#status). Order: volumes, NAS data.
+Architecture and status: [backups/README.md](backups/README.md#status). The volumes are backed up by VolSync, no real application uses it yet.
 
 - [ ] NAS data: Backrest App on TrueNAS ([checklist](backups/bootstrap.md#3-nas-data-backrest)), then stop autorestic and delete the old buckets. Independent of the cluster, can be done at any time.
 - [ ] PostgreSQL: Barman Cloud plugin of CloudNativePG, implemented with CNPG, before the applications that have a database. Network policies: the operator and the plugin reach the instances in the namespaces of the applications, which needs an exception for them (in the baseline or per cluster).
 - [ ] The bucket rebuild at a past date, on a new throwaway bucket ([procedure](backups/runbook.md#recovery-after-a-deletion-of-the-backups), [open point](backups/evaluations.md#open-points)).
 - [ ] Once kube-02 joins: the [node down test](backups/bootstrap.md#2-test-volsync) of VolSync.
-- [ ] Once applications use VolSync: automated restore tests in a throwaway namespace.
-- [ ] Once applications use VolSync: monitor the content of the repositories: the healthchecks checks watch the jobs, not the repositories, so a malicious `forget` would go unnoticed. Check the number and age of the snapshots of each repository, compared with the previous run.
+- [ ] Once applications use VolSync: the [Pod Security check](cluster/bootstrap.md#pod-security) of the movers, automated restore tests in a throwaway namespace, and a monitor of the content of the repositories: the healthchecks checks watch the jobs, not the repositories, so a malicious `forget` would go unnoticed. Check the number and age of the snapshots of each repository, compared with the previous run.
 
 ### Storage
 
-- [ ] LINSTOR GUI: internal route with OIDC for administrators, checked. Remains the check that Cilium drops the direct access of the `external` Gateway proxy ([plan](storage/bootstrap.md#6-linstor-gui)).
-- [ ] NFS access to the NAS, through static PersistentVolumes ([runbook](storage/runbook.md#mounting-a-nas-share)): the exports must allow the nodes subnet, then the [read-ahead check](nodes/runbook.md#checking-the-nfs-read-ahead).
-- [ ] Dynamic NFS for the storage of Nextcloud and Immich: TNS CSI deployed and first checks done; the recovery and Backrest restore checks before migrating ([plan](storage/nfs.md#2-dynamic-nfs-volumes)).
-- [ ] Once kube-02 joins: the tie-breakers of the existing volumes, then the [failover test](storage/bootstrap.md#3-failover-test) ([status](storage/README.md#status)).
+Architecture and status: [storage/README.md](storage/README.md#status).
+
+- [ ] LINSTOR GUI: the check that Cilium drops the direct access of the `external` Gateway proxy to the controller ([plan](storage/bootstrap.md#6-linstor-gui)).
+- [ ] Dynamic NFS (TNS CSI), before migrating Nextcloud and Immich ([plan](storage/nfs.md#4-validation-and-recovery)): the check of `TNSCSIVolumeOperationErrors`, the NAS restart (maintenance window), a chart upgrade (next Renovate update), the rebuild rehearsal, and the Backrest backup and restore once [Backrest](#backups) is deployed.
+- [ ] Static NFS: the access and permissions of `media` and `groupware`, with their first applications ([checks](storage/bootstrap.md#5-static-nfs-claims)).
+- [ ] Once kube-02 joins: the tie-breakers of the existing volumes, then the [failover test](storage/bootstrap.md#3-failover-test).
 
 ### PostgreSQL
 
@@ -97,7 +81,7 @@ Architecture and status: [backups/README.md](backups/README.md#status). Order: v
 
 ### Ingress
 
-- [ ] Pin the addresses of the Envoy Services of both Gateways (`lbipam.cilium.io/ips`, [conventions](conventions.md#loadbalancer-addresses)) to the ones they have today, checked first: `.1` of the `internal` pool, the first address of the `external` pool. Before the receivers of the observability stack take their pinned addresses.
+- [ ] Pin the addresses of the Envoy Services of both Gateways (`lbipam.cilium.io/ips`, [conventions](conventions.md#loadbalancer-addresses)) to the ones they have today, checked first: `.1` of the `internal` pool, the first address of the `external` pool ([reference](reference.md#pinned-loadbalancer-addresses)).
 - [ ] Once `home` is migrated (see [Migration](#migration)): IPv4 port forwarding 80/443 to the external Gateway instead of HAProxy, and removal of the PROXY protocol listeners ([procedure](ingress/runbook.md#removing-haproxy)).
 
 ### Upgrades
@@ -105,6 +89,7 @@ Architecture and status: [backups/README.md](backups/README.md#status). Order: v
 All of it waits for kube-02: rebooting one of the two etcd members loses the quorum for the duration of the reboot, and the PDB and DRBD checks need three nodes to mean anything. Until then, the upgrades stay manual (`just talos upgrade-node` / `upgrade-k8s`).
 
 - [ ] `PodDisruptionBudget`s for the components that must not go down together during a drain (Envoy Gateway, CoreDNS, the LINSTOR controller, CloudNativePG clusters), and the drain order with DRBD: a node must not be drained or rebooted while the resources it holds are not `UpToDate` on the others. Test a manual Talos upgrade with it before automating.
+- [ ] At the first Talos upgrade: the Spegel mirror kept on the nodes ([checks](cluster/bootstrap.md#spegel)).
 - [ ] Test the [power outage](nodes/runbook.md#power-outage) path end to end: NUT shutdown, then restart of the three nodes (TPM unlock, DRBD resynchronization, Flux catching up).
 - [ ] Deploy Renovate in the cluster (GitHub token through ESO). Automerge of the minor and patch updates, except the minors of Cilium, Envoy Gateway, Piraeus and Flux (their patches only): their minors can change the network, the storage or the deployments, including what the network policies rely on. No automerge at all for `victoria-metrics-k8s-stack` (0.x, breaking changes between versions, [observability](observability/evaluations.md#victoria-metrics-k8s-stack-or-separate-releases)).
 - [ ] Decide where the Talos and Kubernetes versions live ([open decisions](#open-decisions)) and update `.renovaterc.json5`: its package rules still describe manual upgrades with `just talos upgrade-node` / `upgrade-k8s`.
