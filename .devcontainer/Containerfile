@@ -60,11 +60,13 @@ RUN mkdir -p /home/dev/.local/share /home/dev/.cache /home/dev/.config/git \
 # The shims put the tools of mise.toml, with its [env], in the PATH of every process (Zed, agents),
 # without `mise activate`. Claude keeps its config and login in the volume of ~/.local/share. The
 # Claude agent of Zed (claude-agent-acp) keeps the CLI it bundles, matching its SDK, and shares
-# this config.
+# this config. DISABLE_AUTOUPDATER: no update check, no "Update available" notice (the RPM is
+# updated with the image).
 ENV PATH=/home/dev/.local/share/mise/shims:$PATH \
     MISE_TRUSTED_CONFIG_PATHS=/code \
     MISE_YES=1 \
-    CLAUDE_CONFIG_DIR=/home/dev/.local/share/claude
+    CLAUDE_CONFIG_DIR=/home/dev/.local/share/claude \
+    DISABLE_AUTOUPDATER=1
 
 # catatonit reaps the processes left by the agents.
 ENTRYPOINT ["/usr/libexec/catatonit/catatonit", "--"]
