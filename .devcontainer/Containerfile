@@ -3,10 +3,12 @@ FROM quay.io/fedora/fedora:45
 
 # mise is not packaged by Fedora: its RPM repository (https://mise.jdx.dev/installing-mise.html).
 # Node and npm: the npm tools of mise.toml run with the Node of the system.
+# python3: the scripts of the agents (the pypi tools of mise.toml keep the Python of uv).
 RUN curl -fsSL https://mise.jdx.dev/rpm/mise.repo -o /etc/yum.repos.d/mise.repo \
   && dnf install -y --setopt=install_weak_deps=False \
     catatonit \
     diffutils \
+    file \
     findutils \
     git \
     gnupg2 \
@@ -19,9 +21,11 @@ RUN curl -fsSL https://mise.jdx.dev/rpm/mise.repo -o /etc/yum.repos.d/mise.repo 
     npm \
     openssh-clients \
     procps-ng \
+    python3 \
     ripgrep \
     sudo \
     tar \
+    tree \
     unzip \
     which \
     xz \

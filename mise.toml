@@ -21,6 +21,10 @@ MINIJINJA_CONFIG_FILE = "{{ config_root }}/.minijinja.toml"
 "aqua:google/yamlfmt" = "latest"
 # Validates the rendered manifests against the Kubernetes and CRD schemas (AGENTS.md).
 "aqua:yannh/kubeconform" = "latest"
+# Semantic diff of two renders (helm template, kubectl kustomize) before and after a change.
+"aqua:homeport/dyff" = "latest"
+# Linter of the shell scripts (.devcontainer/, ansible/roles/*/files/).
+"aqua:koalaman/shellcheck" = "latest"
 "aqua:coreos/butane" = "latest"
 # Structured logs of the just recipes.
 "aqua:charmbracelet/gum" = "latest"
