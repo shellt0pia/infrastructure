@@ -17,3 +17,20 @@ spec:
           annotations:
             summary: TNS CSI has lost its WebSocket connection to TrueNAS.
             description: Check the controller logs, DNS, TLS and TrueNAS API access.
+        # A creation or expansion refused: the claim stays Pending with only an event (an
+        # expanded volume recreated before the comment of its export is fixed,
+        # docs/storage/nfs.md#checks). The provisioner retries, so the alert lasts as long as
+        # the failure. increase_pure: the driver creates its error counter at the first error, in
+        # memory (reset at each restart of the controller).
+        - alert: TNSCSIVolumeOperationErrors
+          expr: |
+            sum by (namespace, operation) (
+              increase_pure(tns_csi_volume_operations_total{namespace="tns-csi",status="error"}[15m])
+            ) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "TNS CSI: {{ $value | humanize }} failed {{ $labels.operation }} operations over 15 minutes."
+            description: >-
+              Check the Pending truenas-nfs claims (kubectl describe pvc), the controller logs,
+              and the dataset and export on the NAS.

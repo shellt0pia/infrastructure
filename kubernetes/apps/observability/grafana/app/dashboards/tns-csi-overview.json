@@ -158,8 +158,10 @@
             "type": "prometheus",
             "uid": "VictoriaMetrics"
           },
-          "expr": "tns_csi_websocket_connection_status",
-          "legendFormat": "WebSocket Status",
+          "expr": "tns_csi_websocket_connection_status{namespace=\"tns-csi\"}",
+          "instant": true,
+          "legendFormat": "{{pod}}",
+          "range": false,
           "refId": "A"
         }
       ],
@@ -668,8 +670,10 @@
             "type": "prometheus",
             "uid": "VictoriaMetrics"
           },
-          "expr": "tns_csi_websocket_connection_duration_seconds",
-          "legendFormat": "Uptime",
+          "expr": "tns_csi_websocket_connection_duration_seconds{namespace=\"tns-csi\"}",
+          "instant": true,
+          "legendFormat": "{{pod}}",
+          "range": false,
           "refId": "A"
         }
       ],
@@ -734,8 +738,10 @@
             "type": "prometheus",
             "uid": "VictoriaMetrics"
           },
-          "expr": "tns_csi_websocket_reconnections_total",
-          "legendFormat": "Reconnections",
+          "expr": "tns_csi_websocket_reconnections_total{namespace=\"tns-csi\"}",
+          "instant": true,
+          "legendFormat": "{{pod}}",
+          "range": false,
           "refId": "A"
         }
       ],

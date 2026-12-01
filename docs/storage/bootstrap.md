@@ -525,7 +525,7 @@ An API call denied: find the exact method and its role before changing anything.
   kubectl -n debug exec tns-test -- cat /data/tns-test.txt
   ```
 
-  Expected: a new PV (another `pvc-…` name) on the same dataset `debug_tns-test`; the file still holds `tns-test`; the controller logs an existing volume, not a creation. The other cases of the [retention check](nfs.md#checks) (after an expansion, a PV switched to `Delete`) remain to test.
+  Expected: a new PV (another `pvc-…` name) on the same dataset `debug_tns-test`; the file still holds `tns-test`; the controller logs an existing volume, not a creation. The other cases (after an expansion, a PV switched to `Delete`): [retention](#retention).
 
 - [x] **Clean up.** The claim and its PV, then the export and the dataset by hand on the NAS (*Shares › NFS*, then *Datasets*): the driver never deletes a dataset (`deleteStrategy: retain`, and Sharing Admin cannot).
 
@@ -543,7 +543,7 @@ The Flux Kustomization `tns-csi-dashboard` exposes `https://tns-csi.shelltopia.o
 
 - [x] **Pocket ID.** A confidential client with PKCE, restricted to `kubernetes_admins`, redirect URI `https://tns-csi.shelltopia.org/oauth2/callback`, logout callback `https://tns-csi.shelltopia.org/` (`logoutPath: /logout` of the policy). Its id and secret in `pocket-id-tns-csi` (`kubernetes` vault: `username` and `credential`).
 - [x] **Access.** `/` redirects to `/dashboard/`; `/dashboard/` and `/dashboard/api/volumes` require the login. An administrator sees the inventory, a viewer is refused, `/metrics` is not routed.
-- [ ] **Direct paths.** Hubble shows the direct connections of `VMAgent` and of the `external` Gateway proxy to the controller on TCP 2137 dropped, and the scrape on TCP 8080 forwarded. From the node of the controller (`kubectl get pod -n tns-csi -l app.kubernetes.io/component=controller -o wide`), a `hostNetwork` pod gets no answer on 2137, while the controller stays `Ready` (its probes use `healthz`):
+- [x] **Direct paths.** *Done on 2026-12-01, from a node: timeout, `Policy denied` drop on 2137, the controller `Ready`, the scrape on 8080 forwarded. `VMAgent` and the `external` proxy are not tested from their pods: an ephemeral container would stay in their spec; the same deny rule covers them.* Hubble shows the direct connections of `VMAgent` and of the `external` Gateway proxy to the controller on TCP 2137 dropped, and the scrape on TCP 8080 forwarded. From the node of the controller (`kubectl get pod -n tns-csi -l app.kubernetes.io/component=controller -o wide`), a `hostNetwork` pod gets no answer on 2137, while the controller stays `Ready` (its probes use `healthz`):
 
   ```sh
   kubectl -n tns-csi get pod -l app.kubernetes.io/component=controller -o jsonpath='{.items[0].status.podIP}'
@@ -552,7 +552,7 @@ The Flux Kustomization `tns-csi-dashboard` exposes `https://tns-csi.shelltopia.o
 
   Expected: a timeout, and a `Policy denied` drop in `hubble observe -P --verdict DROPPED --to-pod tns-csi/<controller-pod> --last 20`. Delete the debug pod afterwards.
 
-- [ ] **Name guard.** The policy is loaded, and refuses the names that the driver would truncate or collapse. A server dry run goes through the admission and creates nothing:
+- [x] **Name guard.** *Done on 2026-12-01: no warning, both names refused, `tns-test` accepted.* The policy is loaded, and refuses the names that the driver would truncate or collapse. A server dry run goes through the admission and creates nothing:
 
   ```sh
   kubectl get validatingadmissionpolicy truenas-nfs-pvc-name -o jsonpath='{.status}'
@@ -574,4 +574,519 @@ The Flux Kustomization `tns-csi-dashboard` exposes `https://tns-csi.shelltopia.o
 
   Expected: no `typeChecking` warning in the status; both PVCs refused with the message of the policy (`--`, then over 63 characters). The same PVC named `tns-test` passes (`created (server dry run)`).
 
-- [ ] **Metrics.** The controller target `UP` in `VMAgent` (TCP 8080) and `TNSCSITrueNASDisconnected` loaded in `VMAlert`: done on 2026-12-01. In Grafana, **TNS CSI Overview** shows the connection, the NFS operations and the capacity of the `truenas-nfs` PVCs (kube-state-metrics: `tns_csi_volume_capacity_bytes` is lost at each restart of the controller).
+- [x] **Metrics.** *Done on 2026-12-01, every panel with data during the [validation](#9-tns-csi-validation).* The controller target `UP` in `VMAgent` (TCP 8080) and `TNSCSITrueNASDisconnected` loaded in `VMAlert`. In Grafana, **TNS CSI Overview** shows the connection, the NFS operations and the capacity of the `truenas-nfs` PVCs (kube-state-metrics: `tns_csi_volume_capacity_bytes` is lost at each restart of the controller).
+
+- [ ] **Failed operations.** `TNSCSIVolumeOperationErrors`, added after the [retention](#retention) checks. Its expression against `VMSingle` (port-forward of the [setup](#setup)), then a refused creation: a claim deleted with its PV, recreated with another size, so the comment of the export no longer matches.
+
+  ```sh
+  curl -s localhost:8428/api/v1/query --data-urlencode 'query=sum by (namespace, operation) (increase_pure(tns_csi_volume_operations_total{namespace="tns-csi",status="error"}[15m]))' | jq -c '.data.result[] | [.metric.operation, .value[1]]'
+  tns_pvc tns-test 1Gi
+  kubectl -n debug wait --for=jsonpath='{.status.phase}'=Bound pvc/tns-test --timeout=2m
+  PV=$(kubectl -n debug get pvc tns-test -o jsonpath='{.spec.volumeName}')
+  kubectl -n debug delete pvc tns-test
+  kubectl delete pv "$PV"
+  tns_pvc tns-test 2Gi
+  curl -s localhost:8080/api/v1/alerts | jq -c '.data.alerts[] | select(.name == "TNSCSIVolumeOperationErrors") | [.state, .labels.operation]'
+  ```
+
+  Expected: the rule loaded in `VMAlert`; the claim `Pending` with `AlreadyExists`, the alert `firing` within a few minutes (`warning`: it notifies). Then the claim deleted (no PV), the alert resolved after 15 minutes, and the export and dataset removed on the NAS ([clean up](#clean-up)).
+
+## 9. TNS CSI validation
+
+The remaining [checks](nfs.md#checks) of TNS CSI, in their order, before migrating an application. Throwaway claims in `debug` only, applied and removed by hand, not by Flux. The `kubectl` commands that change the cluster, `talosctl` and the commands on the NAS are run by the user. The NAS commands run in its shell (`sudo` if needed), with:
+
+```sh
+D=vault/workloads/kubernetes/tns.csi.io/nfs
+```
+
+### Setup
+
+- [x] **Helpers.** In the shell of the workstation (bash or zsh). A claim of the class, and a pod with the `restricted` settings, spread over the nodes, with an optional `fsGroup` and claim (`tns-test` by default):
+
+  ```sh
+  tns_pvc() {  # tns_pvc <name> <size>
+    kubectl apply -f - <<EOF
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata:
+    name: $1
+    namespace: debug
+  spec:
+    accessModes: [ReadWriteMany]
+    storageClassName: truenas-nfs
+    resources:
+      requests:
+        storage: $2
+  EOF
+  }
+
+  tns_pod() {  # tns_pod <name> <uid>:<gid> [<fsGroup>] [<claim>]
+    kubectl apply -f - <<EOF
+  apiVersion: v1
+  kind: Pod
+  metadata:
+    name: $1
+    namespace: debug
+    labels:
+      app.kubernetes.io/name: tns-test
+  spec:
+    automountServiceAccountToken: false
+    terminationGracePeriodSeconds: 0
+    affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: tns-test
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: ${2%:*}
+      runAsGroup: ${2#*:}${3:+
+      fsGroup: $3
+      fsGroupChangePolicy: OnRootMismatch}
+      seccompProfile:
+        type: RuntimeDefault
+    containers:
+      - name: test
+        image: docker.io/library/busybox
+        command: [sh, -c, 'sleep 86400']
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 32Mi
+        volumeMounts:
+          - name: data
+            mountPath: /data
+    volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: ${4:-tns-test}
+  EOF
+    kubectl -n debug wait --for=condition=Ready "pod/$1" --timeout=5m
+  }
+  ```
+
+  The APIs of `VMSingle` and `VMAlert`, in two other terminals, for the metrics and the alerts below:
+
+  ```sh
+  kubectl -n observability port-forward svc/vmsingle-victoria-metrics-k8s-stack 8428
+  kubectl -n observability port-forward svc/vmalert-victoria-metrics-k8s-stack 8080
+  ```
+
+- [x] **Nothing left.** No test claim nor pod in `debug`, and on the NAS no test dataset under the parent:
+
+  ```sh
+  kubectl -n debug get pvc,pod
+  kubectl get pv | grep debug/
+  ```
+
+  ```sh
+  zfs list -r -o name,refquota "$D"
+  ```
+
+  Expected: no `tns-*` claim, pod nor PV; no `debug_*` dataset. A leftover `debug_tns-test` is reused by the driver under the same name and size: remove its export and dataset by hand first. Then the claim:
+
+  ```sh
+  tns_pvc tns-test 1Gi
+  kubectl -n debug wait --for=jsonpath='{.status.phase}'=Bound pvc/tns-test --timeout=2m
+  ```
+
+### Permissions and RWX
+
+The UID of each application: Nextcloud `www-data` (33:33, Debian image `fpm`); Immich runs as root by default, a non-root UID to choose for `restricted` (1000:1000 below, to confirm at its migration).
+
+- [x] **Immich identity.** A pod with UID, GID and `fsGroup` 1000; create, rename and delete, then a file for the RWX check:
+
+  ```sh
+  tns_pod tns-a 1000:1000 1000
+  kubectl -n debug exec tns-a -- sh -c 'id; ls -ldn /data'
+  kubectl -n debug exec tns-a -- sh -c 'set -e -C; cd /data; echo immich > a.txt; mv a.txt b.txt; mkdir d; echo x > d/f; rm -r d; head -c 10485760 /dev/urandom > rwx.bin; sha256sum rwx.bin; ls -ln'
+  ```
+
+  Expected: `uid=1000 gid=1000`; `/data` owned by the group 1000 with the setgid bit; every command succeeds; the files owned by `1000:1000`.
+
+- [x] **RWX across nodes.** A second pod with the same identity, on the other node:
+
+  ```sh
+  tns_pod tns-b 1000:1000 1000
+  kubectl -n debug get pod -l app.kubernetes.io/name=tns-test -o wide
+  kubectl -n debug exec tns-b -- sha256sum /data/rwx.bin
+  kubectl -n debug exec tns-b -- sh -c 'set -C; echo from-b > /data/from-b.txt'
+  kubectl -n debug exec tns-a -- cat /data/from-b.txt
+  ```
+
+  Expected: `tns-a` and `tns-b` on different nodes; the same checksum as in `tns-a`; `from-b` read from `tns-a`.
+
+- [x] **Another UID.** A pod without the group of the volume:
+
+  ```sh
+  tns_pod tns-c 2000:2000
+  kubectl -n debug exec tns-c -- sh -c 'id; cat /data/b.txt; touch /data/c.txt'
+  ```
+
+  Expected: `Permission denied` on the write (`/data` is `2775`, not writable by others). The read follows the mode of the file (`0644` with the default umask): readable. Only a pod of the same namespace can mount the claim. Then:
+
+  ```sh
+  kubectl -n debug delete pod tns-a tns-b tns-c
+  ```
+
+- [x] **Nextcloud identity.** The same volume with the `fsGroup` 33: the kubelet changes the owner of every file (the root no longer matches):
+
+  ```sh
+  tns_pod tns-a 33:33 33
+  kubectl -n debug exec tns-a -- sh -c 'id; ls -lnR /data'
+  kubectl -n debug exec tns-a -- sh -c 'set -e -C; cd /data; echo nextcloud > n.txt; mv n.txt m.txt; rm m.txt; sha256sum rwx.bin'
+  ```
+
+  Expected: `uid=33 gid=33`; every file and directory in the group 33, `/data` with the setgid bit; the commands succeed; the checksum unchanged.
+
+- [x] **Node side.** SELinux, mount options and read-ahead on the node of `tns-a`:
+
+  ```sh
+  NODE=$(kubectl -n debug get pod tns-a -o jsonpath='{.spec.nodeName}')
+  talosctl -n "$NODE" read /proc/self/mountinfo | grep debug_tns-test
+  talosctl -n "$NODE" read /sys/class/bdi/0:NN/read_ahead_kb
+  ```
+
+  `0:NN` is the device number of the `mountinfo` line ([read-ahead](../nodes/runbook.md#checking-the-nfs-read-ahead)). Expected: two `nfs4` lines, the staging `globalmount` of the driver and its bind mount into the pod, with `vers=4.2`, `hard`, `nosharecache` and `context="system_u:object_r:ephemeral_t:s0"`, from the ULA address of the node; `16000` (or `16384`).
+
+  First pass on 2026-12-01: no `context`, `pod_t` denied `write` on `network_fs_t` (the Talos label of the NFS mounts, which no pod may read or write). Fixed by the `context` option of the class. The PV of `tns-test` was created before it: patch it, then mount it again ([SELinux label](runbook.md#selinux-label-of-an-existing-volume)):
+
+  ```sh
+  PV=$(kubectl -n debug get pvc tns-test -o jsonpath='{.spec.volumeName}')
+  kubectl get sc truenas-nfs -o jsonpath='{.mountOptions}{"\n"}'
+  kubectl patch pv "$PV" --type merge -p '{"spec":{"mountOptions":["vers=4.2","hard","context=system_u:object_r:ephemeral_t:s0"]}}'
+  kubectl -n debug delete pod -l app.kubernetes.io/name=tns-test
+  ```
+
+  Expected: the class lists the `context` option (Flux applied it). Then `tns_pod` again for `tns-a` and `tns-b`, their checks above, and this one. The mount of the other node is only released once neither pod uses it. In Grafana, *Explore*, `VictoriaLogs`, over the time of these checks:
+
+  ```logsql
+  _time:1h log_source:talos-service "talos-service":auditd denied !nfsrahead | stats by (node) count() as denials
+  ```
+
+  Expected: no line (`nfsrahead` [excluded](../nodes/evaluations.md#open-points)); `SELinuxVolumeDenials` not firing.
+
+- [x] **Pod Security.** The test pods pass the `restricted` profile, as the application pods will:
+
+  ```sh
+  kubectl label --dry-run=server --overwrite ns debug pod-security.kubernetes.io/enforce=restricted
+  ```
+
+  Expected: no warning for a `tns-*` pod (other pods of `debug` may have some). Nothing changes: a dry run.
+
+### Quota and expansion
+
+- [x] **Fill to the quota.** Random data over the 1 GiB of the claim, in direct I/O: through the page cache, the NFS pages not yet committed by the NAS count in the 32 MiB of the pod, and the container is `OOMKilled`:
+
+  ```sh
+  kubectl -n debug exec tns-a -- sh -c 'dd if=/dev/urandom of=/data/fill bs=1M count=1200 oflag=direct; echo "exit $?"; df -k /data'
+  ```
+
+  Expected: `Disk quota exceeded` (or `No space left on device`), an exit code other than 0, `df` at 100 %. Two minutes later, the stats of the volume and the alert (`critical`: it notifies):
+
+  ```sh
+  curl -s localhost:8428/api/v1/query --data-urlencode 'query={__name__=~"kubelet_volume_stats_(capacity|used|available)_bytes",persistentvolumeclaim="tns-test"}' | jq -c '.data.result[] | [.metric.__name__, .metric.node, .value[1]]'
+  curl -s localhost:8080/api/v1/alerts | jq -c '.data.alerts[] | select(.labels.persistentvolumeclaim == "tns-test") | [.name, .state, .labels.severity]'
+  ```
+
+  Expected: the three series of the node of `tns-a`, the capacity about 1 GiB, the available space near 0; `KubePersistentVolumeFillingUp` `firing`. On the NAS, the other datasets unaffected:
+
+  ```sh
+  zfs list -r -o name,used,avail,refquota "$D"
+  ```
+
+- [x] **Expand.** The test claim is not in Git: the same change of the request as a commit would make, applied by hand:
+
+  ```sh
+  PV=$(kubectl -n debug get pvc tns-test -o jsonpath='{.spec.volumeName}'); echo "$PV"
+  kubectl -n debug patch pvc tns-test --type merge -p '{"spec":{"resources":{"requests":{"storage":"2Gi"}}}}'
+  kubectl -n debug wait --for=jsonpath='{.status.capacity.storage}'=2Gi pvc/tns-test --timeout=5m
+  kubectl get pv "$PV" -o jsonpath='{.spec.capacity.storage}{"\n"}'
+  kubectl -n debug exec tns-a -- sh -c 'df -k /data; sha256sum /data/rwx.bin; rm /data/fill'
+  ```
+
+  Expected: the claim and the PV at `2Gi`; about 2 GiB in `df`, without a remount; the checksum unchanged. On the NAS:
+
+  ```sh
+  zfs get -H -o property,value refquota,tns-csi:capacity_bytes "$D/debug_tns-test"
+  midclt call sharing.nfs.query "[[\"path\",\"=\",\"/mnt/$D/debug_tns-test\"]]" | jq '.[0] | {id, comment}'
+  ```
+
+  Expected: `refquota` `2G`; `tns-csi:capacity_bytes` and the comment of the export still at `1073741824` (the driver only updates the `refquota`). Note the `id` of the export for the retention. `KubePersistentVolumeFillingUp` resolves. In **TNS CSI Overview**: the expansion in *Operations by Type*, *Provisioned Capacity* at 2 GiB, `tns-test` in *Top Volumes by Size*.
+
+### Retention
+
+- [x] **After an expansion.** The claim and its PV deleted, then recreated with the new size:
+
+  ```sh
+  kubectl -n debug delete pod tns-a
+  kubectl -n debug delete pvc tns-test
+  kubectl delete pv "$PV"
+  tns_pvc tns-test 2Gi
+  kubectl -n debug describe pvc tns-test
+  ```
+
+  Expected: the claim `Pending`, an `AlreadyExists` event (size mismatch with the comment of the export). The workaround, on the NAS, with the `id` noted above:
+
+  ```sh
+  midclt call sharing.nfs.update <id> '{"comment": "CSI Volume: debug_tns-test | Capacity: 2147483648"}'
+  zfs set tns-csi:capacity_bytes=2147483648 "$D/debug_tns-test"
+  ```
+
+  Expected: the claim `Bound` within a few minutes (the retries of the provisioner), on the same dataset:
+
+  ```sh
+  kubectl -n debug wait --for=jsonpath='{.status.phase}'=Bound pvc/tns-test --timeout=10m
+  tns_pod tns-a 33:33 33
+  kubectl -n debug exec tns-a -- sh -c 'cat /data/b.txt; sha256sum /data/rwx.bin'
+  ```
+
+  Expected: `immich` and the same checksum. The failed operations in the metrics, the series of `TNSCSIVolumeOperationErrors` ([failed operations](#8-tns-csi-dashboard-and-metrics)):
+
+  ```sh
+  curl -s localhost:8428/api/v1/query --data-urlencode 'query=sum by (operation, status) (tns_csi_volume_operations_total)' | jq -c '.data.result[] | [.metric.operation, .metric.status, .value[1]]'
+  ```
+
+  Expected: an `error` series for the creation refused; **Error Rate** shows it in Grafana.
+
+- [x] **A PV switched to `Delete`.** The dataset stays (`deleteStrategy: retain`):
+
+  ```sh
+  PV=$(kubectl -n debug get pvc tns-test -o jsonpath='{.spec.volumeName}')
+  kubectl patch pv "$PV" -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}'
+  kubectl -n debug delete pod tns-a
+  kubectl -n debug delete pvc tns-test
+  kubectl get pv "$PV"
+  ```
+
+  Expected: the PV gone (`NotFound`) within a minute. On the NAS, the dataset and its export still there:
+
+  ```sh
+  zfs list "$D/debug_tns-test"
+  midclt call sharing.nfs.query "[[\"path\",\"=\",\"/mnt/$D/debug_tns-test\"]]" | jq '.[0] | {id, comment}'
+  ```
+
+  Then the claim again, for the next checks: it binds directly (the comment is at 2 GiB) with the files.
+
+  ```sh
+  tns_pvc tns-test 2Gi
+  kubectl -n debug wait --for=jsonpath='{.status.phase}'=Bound pvc/tns-test --timeout=2m
+  tns_pod tns-a 33:33 33
+  kubectl -n debug exec tns-a -- sha256sum /data/rwx.bin
+  ```
+
+### Rollback
+
+- [x] **From a snapshot of the NAS.** A snapshot, a change, then a rollback with the pod stopped. On the NAS:
+
+  ```sh
+  zfs snapshot "$D/debug_tns-test@rollback-test"
+  ```
+
+  ```sh
+  kubectl -n debug exec tns-a -- sh -c 'echo changed > /data/b.txt; echo new > /data/new.txt'
+  kubectl -n debug delete pod tns-a
+  ```
+
+  ```sh
+  zfs rollback "$D/debug_tns-test@rollback-test"
+  ```
+
+  `zfs rollback` refuses if the hourly task took a snapshot since: start again from the snapshot, never `-r` (it destroys the newer snapshots). Then:
+
+  ```sh
+  tns_pod tns-a 33:33 33
+  kubectl -n debug exec tns-a -- sh -c 'cat /data/b.txt; ls /data'
+  ```
+
+  Expected: `immich`, no `new.txt`. On the NAS, `zfs destroy "$D/debug_tns-test@rollback-test"`.
+
+### API interruption
+
+- [x] **The controller denied the API, NFS untouched.** A temporary policy, by hand, not in Git: a deny with the address of the NAS (a deny takes no FQDN), and it overrides the FQDN rule of `tns-csi-controller-nas`.
+
+  ```sh
+  NAS=$(dig +short AAAA nas-01-dmz.shelltopia.net); echo "$NAS"
+  kubectl apply -f - <<EOF
+  apiVersion: cilium.io/v2
+  kind: CiliumNetworkPolicy
+  metadata:
+    name: tns-test-deny-nas-api
+    namespace: tns-csi
+  spec:
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: tns-csi-driver
+        app.kubernetes.io/component: controller
+    egressDeny:
+      - toCIDR:
+          - $NAS/128
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
+  EOF
+  sleep 60
+  curl -s localhost:8428/api/v1/query --data-urlencode 'query=tns_csi_websocket_connection_status' | jq -c '.data.result[] | [.metric.pod, .value[1]]'
+  ```
+
+  Expected: still `1`, the established connection survives the policy. Do not restart the controller: without the API, the driver exits after five connection attempts (about 75 seconds) and crash-loops, before serving its metrics or the CSI socket. The series disappears instead of `0`, so `TNSCSITrueNASDisconnected` does not fire, and the claims stay `Pending` without an error; the default rules cover that case ([observability](../observability/README.md)). Observed on 2026-12-01. Cut the established connection on the NAS instead, from the address of the controller (its pod address, or the ULA address of its node if masqueraded):
+
+  ```sh
+  kubectl -n tns-csi get pod -l app.kubernetes.io/component=controller -o wide
+  ```
+
+  ```sh
+  ss -tn '( sport = :443 )'
+  ss -K '( sport = :443 )' dst <address>
+  ```
+
+  `ss -K` works on the NAS: tried without the policy on 2026-12-01, the controller reconnected at once (one reconnection). Then, within a minute, the value at `0` (the query above) and `Reconnection attempt` in the logs of the controller (`kubectl -n tns-csi logs deploy/tns-csi-controller -c tns-csi-plugin`): the driver keeps running and retries. Then:
+
+  ```sh
+  kubectl -n debug exec tns-a -- sh -c 'set -C; echo during > /data/during.txt; sha256sum /data/rwx.bin'
+  tns_pvc tns-test-api 1Gi
+  kubectl -n debug describe pvc tns-test-api
+  ```
+
+  Expected: the mounted volume reads and writes; `tns-test-api` `Pending` with a provisioning error in its events. After 5 minutes, `TNSCSITrueNASDisconnected` `firing`:
+
+  ```sh
+  curl -s localhost:8080/api/v1/alerts | jq -c '.data.alerts[] | select(.name == "TNSCSITrueNASDisconnected") | [.state, .activeAt]'
+  ```
+
+  Then the policy removed:
+
+  ```sh
+  kubectl -n tns-csi delete ciliumnetworkpolicy tns-test-deny-nas-api
+  kubectl -n debug wait --for=jsonpath='{.status.phase}'=Bound pvc/tns-test-api --timeout=10m
+  ```
+
+  Expected: `tns-test-api` `Bound`; the alert resolved; *WebSocket Status* and *Reconnections* in Grafana show the outage. On the NAS, a single dataset and a single export:
+
+  ```sh
+  zfs list -r -o name "$D" | grep -c debug_tns-test-api
+  midclt call sharing.nfs.query | jq '[.[].path] | group_by(.) | map(select(length > 1))'
+  ```
+
+  Expected: `1` and `[]`. Then `tns-test-api` deleted with its PV, and its export and dataset removed by hand on the NAS (as in the [clean up](#clean-up)).
+
+### Restarts
+
+- [x] **Controller and node plugins.**
+
+  ```sh
+  kubectl -n tns-csi rollout restart deploy/tns-csi-controller ds/tns-csi-node
+  kubectl -n tns-csi rollout status deploy/tns-csi-controller
+  kubectl -n tns-csi rollout status ds/tns-csi-node
+  kubectl -n debug exec tns-a -- sh -c 'set -C; echo after-restart > /data/after-restart.txt; sha256sum /data/rwx.bin'
+  NODE=$(kubectl -n debug get pod tns-a -o jsonpath='{.spec.nodeName}')
+  talosctl -n "$NODE" read /proc/mounts | grep -c tns.csi.io
+  ```
+
+  Expected: the rollouts complete; the volume reads and writes; `2`, the NFS mount of the staging path (`…/tns.csi.io/<hash>/globalmount`, one per volume and node) and its bind mount into the pod (`…/pods/<uid of tns-a>/…`). A stale mount is a third line: list them with `| awk '{print $2}'`.
+
+- [x] **Node.** With two nodes, a reboot loses the etcd quorum: the API is unavailable until the node is back ([cluster](../cluster/runbook.md)). The pod moved to the other node first, then the node rebooted:
+
+  ```sh
+  NODE=$(kubectl -n debug get pod tns-a -o jsonpath='{.spec.nodeName}')
+  kubectl cordon "$NODE"
+  kubectl -n debug delete pod tns-a
+  tns_pod tns-a 33:33 33
+  kubectl -n debug get pod tns-a -o wide
+  kubectl -n debug exec tns-a -- sha256sum /data/rwx.bin
+  talosctl -n "$NODE" reboot
+  ```
+
+  Once the node `Ready` again:
+
+  ```sh
+  kubectl get nodes
+  kubectl -n tns-csi get pods -o wide
+  talosctl -n "$NODE" read /proc/mounts | grep tns.csi.io
+  kubectl uncordon "$NODE"
+  ```
+
+  Expected: `tns-a` on the other node, the same checksum; after the reboot, the node plugin `Running` on the node and no mount of `tns.csi.io` left there.
+
+- [ ] **NAS.** In a maintenance window: every NFS mount blocks during the outage, the static shares too (`media`, `groupware`). Before, the checksum:
+
+  ```sh
+  kubectl -n debug exec tns-a -- sha256sum /data/rwx.bin
+  ```
+
+  Restart the NAS from its UI. During the outage, `kubectl -n debug exec tns-a -- ls /data` blocks (hard mount; Ctrl-C). Once the NAS is up, before unlocking `vault/workloads`: the [locked check](#backups-and-restore) of Backrest if its test plan exists. Then unlock `vault/workloads` (*Datasets*):
+
+  ```sh
+  kubectl -n debug exec tns-a -- sh -c 'set -C; echo after-nas > /data/after-nas.txt; sha256sum /data/rwx.bin'
+  talosctl -n "$NODE" dmesg | grep -i 'nfs: server'
+  curl -s localhost:8428/api/v1/query --data-urlencode 'query=tns_csi_websocket_connection_status' | jq -c '.data.result[] | [.metric.pod, .value[1]]'
+  ```
+
+  with `NODE` the node of `tns-a`. Expected: the I/O resumes without remount, the same checksum; `not responding`, then `OK` in the kernel log; the connection back at `1`. On the NAS, `midclt call sharing.nfs.query | jq '[.[].path] | group_by(.) | map(select(length > 1))'` gives `[]`. The pods of the static shares running again.
+
+- [ ] **Chart upgrade.** At the next Renovate update of the chart, with `tns-test` and `tns-a` in place: once merged, the HelmRelease `Ready`, the controller and node plugins rolled, then the checksum, a write and the duplicate exports as above.
+
+### Rebuild
+
+- [ ] **Cluster lost, NAS intact.** The same-cluster rehearsal is the [retention](#retention): the claim and its PV deleted, as on a cluster rebuilt from Git, then the claim recreated, the expanded case included. A rebuild on a throwaway cluster needs one, not available: the same values of the chart (`clusterId`, the class, the key of the driver), the main cluster no longer writing the volume, then `tns_pvc tns-test 2Gi` there and the checksum.
+
+### Backups and restore
+
+Backrest on TrueNAS ([backups](../backups/bootstrap.md#3-nas-data-backrest)). A test plan on `debug_tns-test`, not on the plans of the applications.
+
+- [ ] **Source mount.** The dataset of a claim, created after the start of the App, visible in its container. On the NAS:
+
+  ```sh
+  docker ps --format '{{.Names}}' | grep -i backrest
+  docker inspect <container> | jq '.[0].Mounts[] | {Source, Destination, RW, Propagation}'
+  docker exec <container> ls -la <destination of the nfs parent>/debug_tns-test
+  ```
+
+  Expected: the parent mounted read-only; the files of the dataset (`b.txt`, `rwx.bin`), not an empty folder. Empty: the child dataset is not seen through the mount of the parent (propagation), a decision before the migration ([questions](nfs.md#questions)).
+
+- [ ] **Backup.** In the Backrest UI: a plan `tns-test` in `restic-nas`, the path of `debug_tns-test` in the container as source, *Backup now*. Expected: a snapshot with `b.txt` and `rwx.bin` (about 10 MiB), listed from the repository in B2.
+
+- [ ] **Locked.** At the NAS restart above, before unlocking `vault/workloads`: *Backup now* on `tns-test`. Expected: a failure, not a snapshot of an empty folder. A snapshot: the plans need a check of the source before the backup (hook).
+
+- [ ] **Restore to new storage.** From B2, independently of the dataset and its snapshots: download the snapshot from the Backrest UI (*Restore*, *Download*), then into a new claim:
+
+  ```sh
+  tns_pvc tns-restore 1Gi
+  kubectl -n debug wait --for=jsonpath='{.status.phase}'=Bound pvc/tns-restore --timeout=2m
+  tns_pod tns-r 33:33 33 tns-restore
+  kubectl cp <extracted folder> debug/tns-r:/data/restore
+  kubectl -n debug exec tns-r -- sh -c 'ls -lnR /data/restore; sha256sum /data/restore/rwx.bin'
+  ```
+
+  Expected: the files, the checksum of `rwx.bin`. Then, in Backrest, the snapshots of `tns-test` forgotten and the plan deleted. The exclusions of the `documents` plan and the restore of the files with their database ([recovery](nfs.md#recovery-decisions)) are checked at the migration of each application.
+
+### Clean up
+
+- [x] **Claims, PVs, exports and datasets.** The driver never deletes a dataset:
+
+  ```sh
+  kubectl -n debug delete pod -l app.kubernetes.io/name=tns-test
+  kubectl get pv | grep debug/
+  kubectl -n debug delete pvc tns-test tns-restore tns-test-api --ignore-not-found
+  kubectl delete pv <pv>...
+  ```
+
+  Then on the NAS, *Shares › NFS*, the exports of the `debug_*` datasets, then *Datasets*, the datasets themselves:
+
+  ```sh
+  zfs list -r -o name "$D"
+  ```
+
+  Expected: no `debug_*` dataset left; the parent `nfs` empty.
