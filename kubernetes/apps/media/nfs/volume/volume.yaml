@@ -2,7 +2,7 @@
 apiVersion: v1
 kind: PersistentVolume
 metadata:
-  name: media-media
+  name: nfs-media-media
   annotations:
     # Keep the binding through a Flux refactoring; the NAS owns the data.
     kustomize.toolkit.fluxcd.io/prune: disabled
@@ -12,7 +12,9 @@ spec:
   accessModes: [ReadWriteMany]
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
-  mountOptions: [nfsvers=4.2]
+  # SELinux: Talos labels the NFS mounts `network_fs_t`, which no pod may read or write: the
+  # whole share as `ephemeral_t`, as the StorageClasses (docs/storage/README.md#decisions).
+  mountOptions: [nfsvers=4.2, 'context=system_u:object_r:ephemeral_t:s0']
   nfs:
     server: nas-01-dmz.shelltopia.net
     path: /mnt/vault/media
@@ -30,7 +32,7 @@ metadata:
 spec:
   accessModes: [ReadWriteMany]
   storageClassName: ""
-  volumeName: media-media
+  volumeName: nfs-media-media
   resources:
     requests:
       storage: 100Ti

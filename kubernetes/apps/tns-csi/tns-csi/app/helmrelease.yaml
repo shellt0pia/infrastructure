@@ -97,7 +97,10 @@ spec:
         allowVolumeExpansion: true
         volumeBindingMode: Immediate
         # Match the driver default key: nfsvers would be passed alongside vers.
-        mountOptions: [vers=4.2, hard]
+        # SELinux: Talos labels the NFS mounts `network_fs_t`, which no pod may read or write. As
+        # for LINSTOR, the whole mount gets `ephemeral_t` (docs/storage/README.md#decisions); the
+        # driver adds `nosharecache`. Copied into each PV at its creation.
+        mountOptions: [vers=4.2, hard, 'context=system_u:object_r:ephemeral_t:s0']
         # One dataset per PVC, named after it: a PVC recreated under the same name gets its
         # dataset back, and the Backrest sources do not change (docs/storage/nfs.md#recovery-decisions).
         # Kubernetes names cannot hold `_`: two PVCs never get the same name.

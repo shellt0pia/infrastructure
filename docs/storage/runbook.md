@@ -158,7 +158,7 @@ The StorageClasses mount the volumes with the `ephemeral_t` SELinux context ([de
 
 ## Mounting a NAS share
 
-The shares of the NAS already exist, with their data: a static PersistentVolume points to one, nothing is provisioned. The inline `nfs` pod volumes are forbidden by [Pod Security](../cluster/README.md#pod-security). A PV binds a single PVC: one PV per share and per namespace that mounts it, named `<namespace>-<share>`. The shared volumes live in `kubernetes/apps/<namespace>/nfs/volume/`, independent of the applications.
+The shares of the NAS already exist, with their data: a static PersistentVolume points to one, nothing is provisioned. The inline `nfs` pod volumes are forbidden by [Pod Security](../cluster/README.md#pod-security). A PV binds a single PVC: one PV per share and per namespace that mounts it, named `nfs-<namespace>-<share>`. The shared volumes live in `kubernetes/apps/<namespace>/nfs/volume/`, independent of the applications.
 
 ```yaml
 ---
@@ -167,7 +167,7 @@ The shares of the NAS already exist, with their data: a static PersistentVolume 
 apiVersion: v1
 kind: PersistentVolume
 metadata:
-  name: <namespace>-<share>
+  name: nfs-<namespace>-<share>
 spec:
   capacity:
     storage: 1Ti # required, not enforced on NFS
@@ -176,6 +176,7 @@ spec:
   storageClassName: ""
   mountOptions:
     - nfsvers=4.2
+    - context=system_u:object_r:ephemeral_t:s0 # SELinux, see the list below
   nfs:
     server: <NAS>
     path: <export path>
@@ -190,7 +191,7 @@ metadata:
 spec:
   accessModes: ["ReadWriteMany"]
   storageClassName: "" # otherwise the default class (replicated) provisions a LINSTOR volume
-  volumeName: <namespace>-<share>
+  volumeName: nfs-<namespace>-<share>
   resources:
     requests:
       storage: 1Ti
@@ -202,6 +203,7 @@ spec:
 - **Permissions**: the existing exports map all clients to the NAS user `nfsnobody` and a group with access to the share. The server checks the mapped identity against the permissions of each directory; the pod UID/GID need not match the mapped IDs. An application can still impose its own ownership checks. Check actual access and ownership in the pod; do not rely on `fsGroup` to change NAS permissions. The test export and media directory modes are in the [plan](nfs.md#shares-and-test).
 - **Network**: the kubelet of the node mounts the share, not the pod: the network policies do not apply, the exports must allow the nodes subnet.
 - **User namespaces**: a pod with an NFS volume cannot use `hostUsers: false` (no idmapped mounts on NFS).
+- **SELinux**: Talos labels the NFS mounts `network_fs_t`, which no pod may read or write. The `context` option mounts the whole share as `ephemeral_t`, as the StorageClasses ([decisions](README.md#decisions)). A PV keeps the options of its creation: patch the older ones ([SELinux label](#selinux-label-of-an-existing-volume)).
 
 - [ ] **Check:**
 
@@ -210,4 +212,32 @@ spec:
   kubectl -n <namespace> exec <pod> -- grep nfs /proc/mounts
   ```
 
-  Expected: the PVC is `Bound` to `<namespace>-<share>`, the mount shows `vers=4.2`.
+  Expected: the PVC is `Bound` to `nfs-<namespace>-<share>`, the mount shows `vers=4.2` and `context="system_u:object_r:ephemeral_t:s0"`.
+
+## Renaming a NAS share volume
+
+The name of a PV and the `volumeName` of a PVC cannot change: a rename deletes and recreates the pair. Flux cannot update the bound PVC and does not prune the old objects ([mounting a NAS share](#mounting-a-nas-share)): its Kustomization `<namespace>-nfs` stays in error until the old pair is deleted. The data stays on the NAS (`Retain`, no provisioner).
+
+1. **Stop the pods** that mount the claim: the PVC is only deleted once no pod uses it.
+
+   ```sh
+   kubectl get pods -A -o json | jq -r '.items[] | select(any(.spec.volumes[]?; .persistentVolumeClaim.claimName == "<share>")) | "\(.metadata.namespace)/\(.metadata.name)"'
+   ```
+
+   Expected: no pod of `<namespace>` in the output.
+
+2. **Delete the old pair**, the PVC before the PV, once the new names are merged:
+
+   ```sh
+   kubectl -n <namespace> delete pvc <share>
+   kubectl delete pv <old pv>
+   ```
+
+3. **Let Flux recreate it**, then check the binding:
+
+   ```sh
+   flux reconcile kustomization <namespace>-nfs -n <namespace>
+   kubectl -n <namespace> get pvc <share>
+   ```
+
+   Expected: the Kustomization is `Ready`, the PVC is `Bound` to `nfs-<namespace>-<share>`. Start the applications again.

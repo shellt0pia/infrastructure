@@ -351,13 +351,13 @@ Only for a cluster bootstrapped before the storage was added: the nodes need the
 
 ## 5. Static NFS claims
 
-*Not tested yet.* The manifests create the namespace `media` and the two PV/PVC pairs, independently of the application migrations. A bound claim does not prove that the NAS export is reachable: the mount happens when a pod uses it.
+*Binding checked; access and permissions with the first applications.* The manifests create the namespace `media` and the two PV/PVC pairs, independently of the application migrations. A bound claim does not prove that the NAS export is reachable: the mount happens when a pod uses it.
 
 - [x] **Flux and binding.** After Flux applies the manifests:
 
   ```sh
   flux get kustomizations -A
-  kubectl get pv media-media backups-groupware
+  kubectl get pv nfs-media-media nfs-backups-groupware
   kubectl -n media get pvc media
   kubectl -n backups get pvc groupware
   ```

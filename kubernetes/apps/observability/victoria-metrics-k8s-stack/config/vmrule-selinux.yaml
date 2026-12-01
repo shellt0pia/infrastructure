@@ -13,18 +13,20 @@ spec:
       type: vlogs
       interval: 5m
       rules:
-        # A write to a file without an SELinux label: a volume mounted without its context
-        # (docs/storage/README.md#decisions), refused once Talos is enforcing. Without nfsrahead:
-        # the extension ships it unlabeled and udev runs it for each new block device, a known
-        # gap (docs/nodes/evaluations.md#open-points).
-        - alert: SELinuxUnlabeledDenials
-          expr: 'log_source:talos-service "talos-service":auditd unlabeled_t -nfsrahead | stats by (node) count() as denials | filter denials:>0'
+        # An access to a volume mounted without its SELinux context (docs/storage/README.md#decisions),
+        # refused once Talos is enforcing: a CSI volume is unlabeled_t, an NFS mount network_fs_t.
+        # Without nfsrahead: the extension ships it unlabeled and udev runs it for each new block
+        # device, a known gap. Without relabelfrom: a node plugin mounting NFS with the context, which
+        # Talos only allows from fs_t, refused once enforcing whatever we do (docs/nodes/evaluations.md#open-points).
+        - alert: SELinuxVolumeDenials
+          expr: 'log_source:talos-service "talos-service":auditd (unlabeled_t or network_fs_t) -nfsrahead -relabelfrom | stats by (node) count() as denials | filter denials:>0'
           labels:
             severity: warning
           annotations:
-            summary: "{{ $value }} SELinux denials on unlabeled_t files on {{ $labels.node }} over 5 minutes."
+            summary: "{{ $value }} SELinux denials on volume files on {{ $labels.node }} over 5 minutes."
             description: >-
               The AVC denials on {{ $labels.node }} are about files without an SELinux label
-              (unlabeled_t), usually a volume mounted without the ephemeral_t context: the
-              denied process and path in the logs (`log_source:talos-service
-              "talos-service":auditd unlabeled_t -nfsrahead`), then docs/storage/runbook.md#selinux-label-of-an-existing-volume.
+              (unlabeled_t) or on an NFS mount (network_fs_t), usually a volume mounted without
+              the ephemeral_t context: the denied process and path in the logs
+              (`log_source:talos-service "talos-service":auditd (unlabeled_t or network_fs_t)
+              -nfsrahead -relabelfrom`), then docs/storage/runbook.md#selinux-label-of-an-existing-volume.
