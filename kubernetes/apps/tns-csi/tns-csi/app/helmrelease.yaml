@@ -102,7 +102,7 @@ spec:
         # driver adds `nosharecache`. Copied into each PV at its creation.
         mountOptions: [vers=4.2, hard, 'context=system_u:object_r:ephemeral_t:s0']
         # One dataset per PVC, named after it: a PVC recreated under the same name gets its
-        # dataset back, and the Backrest sources do not change (docs/storage/nfs.md#recovery-decisions).
+        # dataset back, and the Zerobyte volumes do not change (docs/storage/nfs.md#recovery-decisions).
         # Kubernetes names cannot hold `_`: two PVCs never get the same name.
         nameTemplate: '{{ .PVCNamespace }}_{{ .PVCName }}'
         commentTemplate: '{{ .PVCNamespace }}/{{ .PVCName }}'

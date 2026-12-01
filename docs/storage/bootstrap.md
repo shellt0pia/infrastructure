@@ -1026,7 +1026,7 @@ The UID of each application: Nextcloud `www-data` (33:33, Debian image `fpm`); I
   kubectl -n debug exec tns-a -- sha256sum /data/rwx.bin
   ```
 
-  Restart the NAS from its UI. During the outage, `kubectl -n debug exec tns-a -- ls /data` blocks (hard mount; Ctrl-C). Once the NAS is up, before unlocking `vault/workloads`: the [locked check](#backups-and-restore) of Backrest if its test plan exists. Then unlock `vault/workloads` (*Datasets*):
+  Restart the NAS from its UI. During the outage, `kubectl -n debug exec tns-a -- ls /data` blocks (hard mount; Ctrl-C). Once the NAS is up, before unlocking `vault/workloads`: the [locked check](#backups-and-restore) of Zerobyte if its test job exists. Then unlock `vault/workloads` (*Datasets*):
 
   ```sh
   kubectl -n debug exec tns-a -- sh -c 'set -C; echo after-nas > /data/after-nas.txt; sha256sum /data/rwx.bin'
@@ -1044,23 +1044,23 @@ The UID of each application: Nextcloud `www-data` (33:33, Debian image `fpm`); I
 
 ### Backups and restore
 
-Backrest on TrueNAS ([backups](../backups/bootstrap.md#3-nas-data-backrest)). A test plan on `debug_tns-test`, not on the plans of the applications.
+Zerobyte on the NAS ([backups](../backups/bootstrap.md#3-nas-data-zerobyte)). A test volume and job `tns-test` on `debug_tns-test`, created in the UI, not on the jobs of the applications.
 
-- [ ] **Source mount.** The dataset of a claim, created after the start of the App, visible in its container. On the NAS:
+- [ ] **Source mount.** The dataset of a claim, created after the start of Zerobyte, visible in its container. On the NAS:
 
   ```sh
-  docker ps --format '{{.Names}}' | grep -i backrest
+  docker ps --format '{{.Names}}' | grep -i zerobyte
   docker inspect <container> | jq '.[0].Mounts[] | {Source, Destination, RW, Propagation}'
   docker exec <container> ls -la <destination of the nfs parent>/debug_tns-test
   ```
 
   Expected: the parent mounted read-only; the files of the dataset (`b.txt`, `rwx.bin`), not an empty folder. Empty: the child dataset is not seen through the mount of the parent (propagation), a decision before the migration ([questions](nfs.md#questions)).
 
-- [ ] **Backup.** In the Backrest UI: a plan `tns-test` in `restic-nas`, the path of `debug_tns-test` in the container as source, *Backup now*. Expected: a snapshot with `b.txt` and `rwx.bin` (about 10 MiB), listed from the repository in B2.
+- [ ] **Backup.** In the Zerobyte UI: a volume `tns-test` on the path of `debug_tns-test` in the container, a job `tns-test` to `restic-nas`, run by hand. Expected: a snapshot with `b.txt` and `rwx.bin` (about 10 MiB), listed from the repository in B2.
 
-- [ ] **Locked.** At the NAS restart above, before unlocking `vault/workloads`: *Backup now* on `tns-test`. Expected: a failure, not a snapshot of an empty folder. A snapshot: the plans need a check of the source before the backup (hook).
+- [ ] **Locked.** At the NAS restart above, before unlocking `vault/workloads`: the job `tns-test` run by hand. Expected: a failure, not a snapshot of an empty folder. A snapshot: the jobs need a check of the source before the backup.
 
-- [ ] **Restore to new storage.** From B2, independently of the dataset and its snapshots: download the snapshot from the Backrest UI (*Restore*, *Download*), then into a new claim:
+- [ ] **Restore to new storage.** From B2, independently of the dataset and its snapshots: download the snapshot from the Zerobyte UI, then into a new claim:
 
   ```sh
   tns_pvc tns-restore 1Gi
@@ -1070,7 +1070,7 @@ Backrest on TrueNAS ([backups](../backups/bootstrap.md#3-nas-data-backrest)). A 
   kubectl -n debug exec tns-r -- sh -c 'ls -lnR /data/restore; sha256sum /data/restore/rwx.bin'
   ```
 
-  Expected: the files, the checksum of `rwx.bin`. Then, in Backrest, the snapshots of `tns-test` forgotten and the plan deleted. The exclusions of the `documents` plan and the restore of the files with their database ([recovery](nfs.md#recovery-decisions)) are checked at the migration of each application.
+  Expected: the files, the checksum of `rwx.bin`. Then, in Zerobyte, the snapshots of `tns-test` forgotten, the job and the volume deleted. The exclusions of the `documents` job and the restore of the files with their database ([recovery](nfs.md#recovery-decisions)) are checked at the migration of each application.
 
 ### Clean up
 

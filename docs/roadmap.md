@@ -17,7 +17,7 @@ What is left to build on the Kubernetes cluster, and the questions still open. T
 The sections of [To implement](#to-implement) are by topic, in the order they are first needed. The detail of each step is in the `bootstrap.md` of its topic.
 
 1. **Platform, before the applications move.** What is cheap to do on an empty cluster and painful to retrofit on 30 applications:
-   - [Backups](#backups): NAS data with Backrest (independent of the cluster, also needed by the dynamic NFS checks).
+   - [Backups](#backups): NAS data with Zerobyte (independent of the cluster, also needed by the dynamic NFS checks).
    - [Storage](#storage): the last checks of the dynamic NFS, before Nextcloud and Immich.
    - [PostgreSQL](#postgresql): CloudNativePG and its backups, before the applications that have a database.
    - [Ingress](#ingress): the pinned addresses of the Gateways.
@@ -50,7 +50,7 @@ Plan: [cluster-tools.md](cluster-tools.md).
 
 Architecture and status: [backups/README.md](backups/README.md#status). The volumes are backed up by VolSync, no real application uses it yet.
 
-- [ ] NAS data: Backrest App on TrueNAS ([checklist](backups/bootstrap.md#3-nas-data-backrest)), then stop autorestic and delete the old buckets. Independent of the cluster, can be done at any time.
+- [ ] NAS data: Doco-CD on the NAS, bootstrapped by Ansible ([nas](nas/bootstrap.md)), then Traefik, dnsweaver and oauth2-proxy for the web UIs, then Zerobyte ([checklist](backups/bootstrap.md#3-nas-data-zerobyte)), then stop autorestic and delete the old buckets. Independent of the cluster, can be done at any time.
 - [ ] PostgreSQL: Barman Cloud plugin of CloudNativePG, implemented with CNPG, before the applications that have a database. Network policies: the operator and the plugin reach the instances in the namespaces of the applications, which needs an exception for them (in the baseline or per cluster).
 - [ ] The bucket rebuild at a past date, on a new throwaway bucket ([procedure](backups/runbook.md#recovery-after-a-deletion-of-the-backups), [open point](backups/evaluations.md#open-points)).
 - [ ] Once kube-02 joins: the [node down test](backups/bootstrap.md#2-test-volsync) of VolSync.
@@ -61,7 +61,7 @@ Architecture and status: [backups/README.md](backups/README.md#status). The volu
 Architecture and status: [storage/README.md](storage/README.md#status).
 
 - [ ] LINSTOR GUI: the check that Cilium drops the direct access of the `external` Gateway proxy to the controller ([plan](storage/bootstrap.md#6-linstor-gui)).
-- [ ] Dynamic NFS (TNS CSI), before migrating Nextcloud and Immich ([plan](storage/nfs.md#4-validation-and-recovery)): the check of `TNSCSIVolumeOperationErrors`, the NAS restart (maintenance window), a chart upgrade (next Renovate update), the rebuild rehearsal, and the Backrest backup and restore once [Backrest](#backups) is deployed.
+- [ ] Dynamic NFS (TNS CSI), before migrating Nextcloud and Immich ([plan](storage/nfs.md#4-validation-and-recovery)): the check of `TNSCSIVolumeOperationErrors`, the NAS restart (maintenance window), a chart upgrade (next Renovate update), the rebuild rehearsal, and the Zerobyte backup and restore once [Zerobyte](#backups) is deployed.
 - [ ] Static NFS: the access and permissions of `media` and `groupware`, with their first applications ([checks](storage/bootstrap.md#5-static-nfs-claims)).
 - [ ] Once kube-02 joins: the tie-breakers of the existing volumes, then the [failover test](storage/bootstrap.md#3-failover-test).
 
@@ -77,7 +77,7 @@ Architecture and status: [storage/README.md](storage/README.md#status).
 - [ ] Evaluate user namespaces (`hostUsers: false`) per application: root in the container is mapped to an unprivileged UID of the node, so an image that starts as root could stay as is ([cluster](cluster/README.md#pod-security)). First test a real pod with a LINSTOR volume ([open point](cluster/evaluations.md#open-points)). Not for the pods that mount a NAS share (no idmapped mounts on NFS) nor the `hostNetwork` ones; the s6-overlay and linuxserver.io images still need `baseline` (capabilities `CHOWN`, `SETUID`, `SETGID`).
 - [ ] Replace calibre (KasmVNC) with another application.
 - [ ] For each migrated service, decide whether it must keep running or be stopped (KEDA scale to 0) or cut off from the Internet (Cilium `egressDeny`) while the cluster runs on the LTE backup, and label it accordingly ([lte-backup.md](network/lte-backup.md#workloads-during-a-failover)). Plex and the other stateful applications that must not stay reachable are stopped.
-- [ ] Rewrite `README.md` once Ansible is gone (it still describes the Fedora CoreOS setup).
+- [ ] Rewrite `README.md` once the Fedora CoreOS hosts are gone (it still describes their setup). Ansible stays for the bootstrap of the NAS ([nas](nas/README.md#bootstrap-ansible-then-doco-cd-updates-itself)).
 
 ### Ingress
 

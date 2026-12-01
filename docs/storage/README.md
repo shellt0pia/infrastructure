@@ -18,7 +18,7 @@ How the applications get persistent volumes: Piraeus/LINSTOR (DRBD 9) on the NVM
 | LINSTOR GUI | Controller's built-in `/ui/` | [Internal route with OIDC](bootstrap.md#6-linstor-gui); direct access check pending |
 | Failover test | | [To do](bootstrap.md#3-failover-test) once kube-02 has joined |
 | NFS to the NAS | Static NFS PersistentVolumes, no CSI driver | Done: disposable export tested on kube-03, `media` and `groupware` bound ([bootstrap](bootstrap.md#5-static-nfs-claims)); access checked with their first applications |
-| Dynamic NFS to the NAS | TNS CSI, one ZFS dataset and export per PVC under `vault/workloads/kubernetes/tns.csi.io/nfs` | Deployed and validated on 2026-12-01 ([bootstrap](bootstrap.md#9-tns-csi-validation)); NAS restart, chart upgrade, rebuild and Backrest restore to check before migrating an application ([plan](nfs.md#4-validation-and-recovery)) |
+| Dynamic NFS to the NAS | TNS CSI, one ZFS dataset and export per PVC under `vault/workloads/kubernetes/tns.csi.io/nfs` | Deployed and validated on 2026-12-01 ([bootstrap](bootstrap.md#9-tns-csi-validation)); NAS restart, chart upgrade, rebuild and Zerobyte restore to check before migrating an application ([plan](nfs.md#4-validation-and-recovery)) |
 
 ## Overview
 
