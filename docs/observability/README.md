@@ -21,7 +21,7 @@ The manifests are in `kubernetes/apps/observability` and `kubernetes/apps/observ
 
 `prometheus-operator-crds` is also listed in `bootstrap/helmfile/crds.yaml.gotmpl`, so that the other applications can enable their monitors without `dependsOn` ([cluster](../cluster/README.md#overview)). Its CRDs are in the `templates/` of the chart: the helm-controller takes over those applied by `just bootstrap crds` (Flux leaves `install.disableTakeOwnership` to false), and `helm.sh/resource-policy: keep` keeps them if the release is ever uninstalled. The VictoriaMetrics CRDs come with the stack: the manifests of the repository that use them (etcd scrape, `VMRule`s) are in the second Kustomization, which depends on the release ([conventions](../conventions.md#flux-kustomizations)). The monitors of the other applications go next to them (the Flux controllers next to `flux-instance`, LINSTOR next to the `LinstorCluster`, Envoy Gateway next to its release), and so do their alert rules (`prometheusrule.yaml`, [alerting](#alerting)).
 
-The TNS CSI controller metrics are collected by `VMAgent` and shown by **TNS CSI Overview** (vendored, data source `VictoriaMetrics`); its alert is in the [alerting](#alerting) ([storage](../storage/bootstrap.md#8-tns-csi-dashboard-and-metrics)).
+The TNS CSI controller metrics are collected by `VMAgent` and shown by **TNS CSI Overview** (vendored, data source `VictoriaMetrics`, without the NVMe-oF panels: NFS only); its alert is in the [alerting](#alerting) ([storage](../storage/bootstrap.md#8-tns-csi-dashboard-and-metrics)).
 
 ## Status
 

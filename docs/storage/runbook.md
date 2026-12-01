@@ -12,6 +12,19 @@ Open [the GUI](https://linstor.shelltopia.org/ui/) on the internal network and s
 
 Open [the dashboard](https://tns-csi.shelltopia.org/dashboard/) on the internal network with a `kubernetes_admins` account; the history of the metrics is in **TNS CSI Overview** in Grafana ([checks](bootstrap.md#8-tns-csi-dashboard-and-metrics)). The `kubectl tns-csi` plugin can read the TrueNAS key of the driver from Kubernetes: an administrator context only, never Secret access for the viewers. Never `cleanup` nor `adopt` for an inventory ([retention](nfs.md#questions)).
 
+The plugin comes from `mise.toml`. It finds the Secret of the driver in `tns-csi` by its label `app.kubernetes.io/name: tns-csi-driver` (set by the `ExternalSecret`). It skips the TLS verification by default, without an environment variable to change it: always pass `--insecure-skip-tls-verify=false`, through a shell alias (`alias kubectl-tns='kubectl tns-csi --insecure-skip-tls-verify=false'`). The read-only commands, with that flag:
+
+```sh
+kubectl tns-csi connectivity                       # API of the NAS reachable with the key and the certificate
+kubectl tns-csi summary                            # volumes, capacity, health
+kubectl tns-csi list                               # datasets, volume IDs, capacity
+kubectl tns-csi health --all                       # dataset and export of each volume
+kubectl tns-csi describe <volume-id>               # ZFS properties and export of a volume
+kubectl tns-csi troubleshoot <pvc> -n <namespace>  # PVC, PV, dataset, export, events (--logs: controller logs)
+```
+
+They write on the NAS: `cleanup --execute`, `mark-adoptable`, `import` and `adopt`. `list-orphaned` and `cleanup` count the PVs without a claim as orphans: a released volume is not a free one ([retention](nfs.md#questions)).
+
 ## Orphan volumes
 
 The StorageClasses use `reclaimPolicy: Retain`: when a PVC is deleted, its PV stays `Released` and its data stays in LINSTOR. To remove a volume for good:

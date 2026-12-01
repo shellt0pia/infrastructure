@@ -39,6 +39,10 @@ MINIJINJA_CONFIG_FILE = "{{ config_root }}/.minijinja.toml"
 # `kubectl linstor`: LINSTOR client of the controller pod, `pvc:` and `pod:`
 # arguments, sos-report download. Not in the aqua registry: GitHub releases.
 "github:piraeusdatastore/kubectl-linstor" = "latest"
+# `kubectl tns-csi`: inventory of the TNS CSI volumes (docs/storage/runbook.md#tns-csi-inventory).
+# Its releases share the repository of the driver, under `plugin-v*` tags: pinned, `latest` would
+# pick a driver release without binaries. Renovate follows `version_prefix`.
+"github:fenio/tns-csi" = { version = "0.5.5", version_prefix = "plugin-v" }
 
 # Python tools are installed in isolated environments with uv.
 "aqua:astral-sh/uv" = "latest"

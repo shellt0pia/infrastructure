@@ -303,11 +303,21 @@
         "type": "prometheus",
         "uid": "VictoriaMetrics"
       },
-      "description": "Number of active volumes tracked by protocol",
+      "description": "PVCs of the truenas-nfs class (kube-state-metrics).",
       "fieldConfig": {
         "defaults": {
+          "unit": "none",
           "color": {
-            "mode": "palette-classic"
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
           }
         },
         "overrides": []
@@ -320,18 +330,10 @@
       },
       "id": 5,
       "options": {
-        "displayLabels": [
-          "name",
-          "value"
-        ],
-        "legend": {
-          "displayMode": "list",
-          "placement": "right",
-          "values": [
-            "value"
-          ]
-        },
-        "pieType": "donut",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -339,10 +341,7 @@
           "fields": "",
           "values": false
         },
-        "tooltip": {
-          "mode": "single",
-          "sort": "none"
-        }
+        "textMode": "auto"
       },
       "targets": [
         {
@@ -350,13 +349,13 @@
             "type": "prometheus",
             "uid": "VictoriaMetrics"
           },
-          "expr": "count(tns_csi_volume_capacity_bytes) by (protocol)",
-          "legendFormat": "{{protocol}}",
+          "expr": "count(kube_persistentvolumeclaim_info{storageclass=\"truenas-nfs\"})",
+          "legendFormat": "truenas-nfs",
           "refId": "A"
         }
       ],
-      "title": "Active Volumes by Protocol",
-      "type": "piechart"
+      "title": "Volumes",
+      "type": "stat"
     },
     {
       "collapsed": false,
@@ -904,256 +903,6 @@
         "x": 0,
         "y": 23
       },
-      "id": 15,
-      "panels": [],
-      "title": "NVMe-oF",
-      "type": "row"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "VictoriaMetrics"
-      },
-      "description": "Number of NVMe-oF connect operations currently in progress",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "yellow",
-                "value": 3
-              },
-              {
-                "color": "red",
-                "value": 5
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 6,
-        "w": 4,
-        "x": 0,
-        "y": 24
-      },
-      "id": 16,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "VictoriaMetrics"
-          },
-          "expr": "tns_csi_nvme_connect_concurrent",
-          "legendFormat": "Concurrent",
-          "refId": "A"
-        }
-      ],
-      "title": "Concurrent Connects",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "VictoriaMetrics"
-      },
-      "description": "Number of NVMe-oF connect operations waiting for a slot",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "yellow",
-                "value": 2
-              },
-              {
-                "color": "red",
-                "value": 5
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 6,
-        "w": 4,
-        "x": 4,
-        "y": 24
-      },
-      "id": 17,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "VictoriaMetrics"
-          },
-          "expr": "tns_csi_nvme_connect_waiting",
-          "legendFormat": "Waiting",
-          "refId": "A"
-        }
-      ],
-      "title": "Waiting Connects",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "VictoriaMetrics"
-      },
-      "description": "NVMe-oF connect concurrency and queue depth over time",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "axisCenteredZero": false,
-            "axisLabel": "",
-            "drawStyle": "line",
-            "fillOpacity": 15,
-            "gradientMode": "none",
-            "lineInterpolation": "smooth",
-            "lineWidth": 2,
-            "pointSize": 5,
-            "showPoints": "auto",
-            "spanNulls": false,
-            "stacking": {
-              "group": "A",
-              "mode": "none"
-            }
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Concurrent"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "blue",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Waiting"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "orange",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "gridPos": {
-        "h": 6,
-        "w": 16,
-        "x": 8,
-        "y": 24
-      },
-      "id": 18,
-      "options": {
-        "legend": {
-          "calcs": [
-            "mean",
-            "max"
-          ],
-          "displayMode": "table",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "VictoriaMetrics"
-          },
-          "expr": "tns_csi_nvme_connect_concurrent",
-          "legendFormat": "Concurrent",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "VictoriaMetrics"
-          },
-          "expr": "tns_csi_nvme_connect_waiting",
-          "legendFormat": "Waiting",
-          "refId": "B"
-        }
-      ],
-      "title": "Connect Concurrency Over Time",
-      "type": "timeseries"
-    },
-    {
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 30
-      },
       "id": 19,
       "panels": [],
       "title": "Capacity",
@@ -1164,7 +913,7 @@
         "type": "prometheus",
         "uid": "VictoriaMetrics"
       },
-      "description": "Total provisioned capacity aggregated by protocol",
+      "description": "Sum of the requests of the truenas-nfs PVCs: the refquota of their datasets.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1187,7 +936,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 31
+        "y": 24
       },
       "id": 20,
       "options": {
@@ -1210,12 +959,12 @@
             "type": "prometheus",
             "uid": "VictoriaMetrics"
           },
-          "expr": "sum(tns_csi_volume_capacity_bytes) by (protocol)",
-          "legendFormat": "{{protocol}}",
+          "expr": "sum(kube_persistentvolumeclaim_resource_requests_storage_bytes * on (namespace, persistentvolumeclaim) group_left () kube_persistentvolumeclaim_info{storageclass=\"truenas-nfs\"})",
+          "legendFormat": "truenas-nfs",
           "refId": "A"
         }
       ],
-      "title": "Total Capacity by Protocol",
+      "title": "Provisioned Capacity",
       "type": "stat"
     },
     {
@@ -1223,7 +972,7 @@
         "type": "prometheus",
         "uid": "VictoriaMetrics"
       },
-      "description": "Individual volumes sorted by capacity (largest first)",
+      "description": "Request of each truenas-nfs PVC: the refquota of its dataset <namespace>_<pvc>.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1294,7 +1043,7 @@
         "h": 8,
         "w": 16,
         "x": 8,
-        "y": 31
+        "y": 24
       },
       "id": 21,
       "options": {
@@ -1321,7 +1070,7 @@
             "type": "prometheus",
             "uid": "VictoriaMetrics"
           },
-          "expr": "tns_csi_volume_capacity_bytes",
+          "expr": "sum by (namespace, persistentvolumeclaim) (kube_persistentvolumeclaim_resource_requests_storage_bytes * on (namespace, persistentvolumeclaim) group_left () kube_persistentvolumeclaim_info{storageclass=\"truenas-nfs\"})",
           "format": "table",
           "instant": true,
           "legendFormat": "",
@@ -1342,8 +1091,8 @@
             "indexByName": {},
             "renameByName": {
               "Value": "Capacity",
-              "protocol": "Protocol",
-              "volume_id": "Volume ID"
+              "namespace": "Namespace",
+              "persistentvolumeclaim": "PVC"
             }
           }
         },

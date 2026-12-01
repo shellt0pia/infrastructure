@@ -574,4 +574,4 @@ The Flux Kustomization `tns-csi-dashboard` exposes `https://tns-csi.shelltopia.o
 
   Expected: no `typeChecking` warning in the status; both PVCs refused with the message of the policy (`--`, then over 63 characters). The same PVC named `tns-test` passes (`created (server dry run)`).
 
-- [ ] **Metrics.** The controller target `UP` in `VMAgent` (TCP 8080). In Grafana, **TNS CSI Overview** shows the connection and the NFS operations. `VMAlert` has loaded `TNSCSITrueNASDisconnected`.
+- [ ] **Metrics.** The controller target `UP` in `VMAgent` (TCP 8080) and `TNSCSITrueNASDisconnected` loaded in `VMAlert`: done on 2026-12-01. In Grafana, **TNS CSI Overview** shows the connection, the NFS operations and the capacity of the `truenas-nfs` PVCs (kube-state-metrics: `tns_csi_volume_capacity_bytes` is lost at each restart of the controller).
