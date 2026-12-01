@@ -6,6 +6,7 @@ FROM quay.io/fedora/fedora:45
 # python3: the scripts of the agents (the pypi tools of mise.toml keep the Python of uv).
 RUN curl -fsSL https://mise.jdx.dev/rpm/mise.repo -o /etc/yum.repos.d/mise.repo \
   && dnf install -y --setopt=install_weak_deps=False \
+    bubblewrap \
     catatonit \
     diffutils \
     file \
@@ -23,6 +24,7 @@ RUN curl -fsSL https://mise.jdx.dev/rpm/mise.repo -o /etc/yum.repos.d/mise.repo 
     procps-ng \
     python3 \
     ripgrep \
+    socat \
     sudo \
     tar \
     tree \
