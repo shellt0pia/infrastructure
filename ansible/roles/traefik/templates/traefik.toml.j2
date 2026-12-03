@@ -28,7 +28,12 @@
     [entryPoints.websecure.http]
       middlewares = ["set-security-headers@file"]
       [entryPoints.websecure.http.tls]
-        certResolver = "le"
+        certResolver = "letsencrypt"
+        [[entryPoints.websecure.http.tls.domains]]
+          main = "*.{{ domain_name }}"
+        [[entryPoints.websecure.http.tls.domains]]
+          main = "{{ ansible_facts["fqdn"] }}"
+          sans = ["*.{{ ansible_facts["fqdn"] }}"]
 {% if "cloud_hosts" in group_names %}
     [entryPoints.websecure.http3]
 {% endif %}
@@ -53,10 +58,11 @@
     directory = "/etc/traefik/providers"
     watch = true
 
-[certificatesResolvers.le.acme]
+[certificatesResolvers.letsencrypt.acme]
   email = "{{ admin_user.email }}"
   storage = "acme.json"
-  [certificatesResolvers.le.acme.dnsChallenge]
+  keyType = "EC384"
+  [certificatesResolvers.letsencrypt.acme.dnsChallenge]
     provider = "cloudflare"
     delayBeforeCheck = 30
     resolvers = ["1.1.1.1:53", "1.0.0.1:53"]

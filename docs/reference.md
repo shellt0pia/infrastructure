@@ -157,7 +157,7 @@ The tokens to renew and their consumers are in the [secrets runbook](secrets/run
 | --- | --- | --- |
 | Backblaze B2 | Backups (VolSync, Backrest) and the OpenTofu states | [backups](backups/README.md#destination-backblaze-b2), [tofu/README.md](../tofu/README.md) |
 | Cloudflare | DNS and DNSSEC of both zones, DNS-01 challenges | [dns](dns/README.md), [ingress](ingress/README.md#certificate) |
-| Let's Encrypt | The wildcard certificate, staging and production | [ingress](ingress/README.md#certificate) |
+| Let's Encrypt | The wildcard certificates `*.shelltopia.org` (cluster), and `*.shelltopia.org`, `<host>.shelltopia.net` with `*.<host>.shelltopia.net` (Traefik of the Fedora CoreOS hosts), staging and production. ECDSA P-384 | [ingress](ingress/README.md#certificate), [traefik.toml.j2](../ansible/roles/traefik/templates/traefik.toml.j2) |
 | 1Password | Every secret | [secrets](secrets/README.md) |
 | healthchecks.io | Checks of the backups, dead man's switch of Alertmanager | [backups](backups/README.md#monitoring), [observability](observability/README.md#alerting) |
 | Pushover | Notifications of Alertmanager | [observability](observability/README.md#alerting) |

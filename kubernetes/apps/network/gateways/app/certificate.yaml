@@ -14,8 +14,11 @@ spec:
     # Tested with letsencrypt-staging first. Go back to it to test a change of the issuers or
     # of the Cloudflare token without touching the rate limits of production.
     name: letsencrypt-production
+  # P-384: the 256-bit curves may be weaker than thought (docs/ingress/evaluations.md#post-quantum).
+  # HTTP/3 needs Envoy 1.40 or later (Envoy Gateway 1.10): Envoy 1.39 only accepts P-256 on QUIC.
+  # A change of privateKey makes cert-manager issue a new certificate.
   privateKey:
     algorithm: ECDSA
-    size: 256
+    size: 384
     rotationPolicy: Always
   secretName: shelltopia-org-tls

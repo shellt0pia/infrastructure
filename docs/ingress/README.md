@@ -36,8 +36,8 @@ flowchart TD
 - Envoy Gateway runs in `envoy-gateway-system`, the Envoy proxies of both Gateways too (2 replicas each, spread over the nodes, `minAvailable: 1`).
 - One GatewayClass per Gateway (`internal` and `external`, same Envoy Gateway controller): the DNS tools tell the Gateways apart by their class.
 - Each Gateway gets one IPv4 and one IPv6 address from its Cilium LB pool, advertised with BGP by the nodes running one of its proxies (`externalTrafficPolicy: Local`, which also keeps the client address).
-- One wildcard certificate `*.shelltopia.org` (Secret `shelltopia-org-tls` in `network`), served by both Gateways. No apex.
-- TLS 1.3 only, with the hybrid post-quantum key exchange `X25519MLKEM768` first. HTTP/2 everywhere, HTTP/3 on the internal Gateway only (HAProxy cannot forward QUIC).
+- One wildcard certificate `*.shelltopia.org` (ECDSA P-384, Secret `shelltopia-org-tls` in `network`), served by both Gateways. No apex.
+- TLS 1.3 only, with the hybrid post-quantum key exchange `X25519MLKEM768` first, then `X25519`, `P-256` and `P-384` for the clients without ML-KEM, over HTTP/3 too ([post-quantum](evaluations.md#post-quantum)). HTTP/2 everywhere, HTTP/3 on the internal Gateway only (HAProxy cannot forward QUIC).
 - Port 80 only redirects to HTTPS (301).
 - Every response gets HSTS (2 years, `includeSubDomains`, `preload`), `X-Content-Type-Options`, `X-Robots-Tag: noindex, nofollow`, and `X-Frame-Options`/`Referrer-Policy` unless the application sets them. `Server` and `X-Powered-By` are removed.
 - No route timeout and 1 h idle timeouts: long downloads, streams and websockets are not cut.
@@ -63,6 +63,7 @@ Envoy Gateway (Gateway API) is the implementation, the Cilium Gateway API stays 
 
 - Let's Encrypt only, with two permanent `ClusterIssuer`s (`letsencrypt-staging` and `letsencrypt-production`, each `Certificate` picks one) and DNS-01 through Cloudflare.
 - All the services live in `shelltopia.org` (`shelltopia.net` stays for the infrastructure), served by a wildcard `*.shelltopia.org` so that the application names do not appear in the Certificate Transparency logs.
+- ECDSA P-384 key, a new one at each renewal (`rotationPolicy: Always`): the 256-bit curves may be weaker than thought ([post-quantum](evaluations.md#post-quantum)). A change of `privateKey` makes cert-manager issue a new certificate. HTTP/3 with a P-384 certificate needs Envoy 1.40 or later (Envoy Gateway 1.10): Envoy 1.39 only accepts P-256 on QUIC.
 - One Cloudflare token (*Zone → DNS → Edit*, *Zone → Zone → Read*), created by hand and distinct from the OpenTofu one: 1Password item `cloudflare-cert-manager`, field `credential`, synced by an `ExternalSecret` in `cert-manager`.
 - The internal DNS is split-horizon (Unbound overrides `shelltopia.net`): `dns01RecursiveNameservers` (public resolvers of Cloudflare, over plain DNS) and `dns01RecursiveNameserversOnly: true` are set in the cert-manager values, otherwise the propagation check may query Unbound and never succeed. The nodes are allowed to reach these resolvers ([network](../network/bootstrap.md#3-firewall)).
 - The `Certificate` `shelltopia-org` is issued by `letsencrypt-production`, in the namespace of the Gateways (`network`). It was first tested with `letsencrypt-staging`: [how to switch back to it](runbook.md#testing-a-change-with-the-staging-issuer).

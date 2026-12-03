@@ -185,3 +185,4 @@ Once `home` no longer serves anything:
 
 - [ ] **Port forwarding.** Milkywan IPv4 (`45.13.104.160`, `wg2`) TCP 80 and 443 → `external` Gateway IPv4, same ports (direct listeners, no PROXY protocol).
 - [ ] **Proxy listeners.** Remove the `http-proxy` and `https-proxy` listeners (`gateway-external.yaml`), the `external-proxy-protocol` `ClientTrafficPolicy` and the matching `parentRefs` of the redirect route.
+- [ ] **HTTP/3.** `http3: {}` in the `external` `ClientTrafficPolicy`, and UDP 443 in the port forwarding and in the firewall rules of the `external` pool.

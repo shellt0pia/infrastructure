@@ -82,7 +82,8 @@ Architecture and status: [storage/README.md](storage/README.md#status).
 ### Ingress
 
 - [ ] Pin the addresses of the Envoy Services of both Gateways (`lbipam.cilium.io/ips`, [conventions](conventions.md#loadbalancer-addresses)) to the ones they have today, checked first: `.1` of the `internal` pool, the first address of the `external` pool ([reference](reference.md#pinned-loadbalancer-addresses)).
-- [ ] Once `home` is migrated (see [Migration](#migration)): IPv4 port forwarding 80/443 to the external Gateway instead of HAProxy, and removal of the PROXY protocol listeners ([procedure](ingress/runbook.md#removing-haproxy)).
+- [ ] Once `home` is migrated (see [Migration](#migration)): IPv4 port forwarding 80/443 to the external Gateway instead of HAProxy, removal of the PROXY protocol listeners, and HTTP/3 on the external Gateway ([procedure](ingress/runbook.md#removing-haproxy)).
+- [ ] Once the reading of the NSA advisory of December 2026 is confirmed: drop the 256-bit curves, `[X25519MLKEM768, P-384]` in the three `ClientTrafficPolicy`s and `["X25519MLKEM768", "CurveP384"]` in the Traefik of the Fedora CoreOS hosts (`common.toml.j2`), then check that HTTP/3 refuses `X25519` alone ([post-quantum](ingress/evaluations.md#post-quantum)).
 
 ### Upgrades
 

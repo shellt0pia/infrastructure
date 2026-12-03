@@ -67,6 +67,15 @@ Create every prerequisite of a step before starting it, then follow the steps in
 
   Expected: no rejected configuration. An unknown curve name in `ecdhCurves` would show here (and in the logs of the Envoy pods) while the policy stays `Accepted`: fall back to `[X25519, P-256]`.
 
+- [x] **Key exchange and certificate**, from a LAN client, with a `curl` built on OpenSSL 3.5 or later:
+
+  ```sh
+  curl -sv -o /dev/null https://<app>.shelltopia.org 2>&1 | grep 'SSL connection'
+  curl -sv -o /dev/null --http3-only https://<app>.shelltopia.org 2>&1 | grep 'SSL connection'
+  ```
+
+  Expected: `X25519MLKEM768` over both. An HTTP/3 failure with the P-384 certificate means an Envoy older than 1.40. In Firefox, *Network → Security* of a request with version `HTTP/3`: `mlkem768x25519` and `ECDSA-P384-SHA384`.
+
 The first certificate was issued by `letsencrypt-staging` then switched to production, [how](runbook.md#testing-a-change-with-the-staging-issuer).
 
 ## 2. OPNsense
