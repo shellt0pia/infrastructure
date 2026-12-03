@@ -18,7 +18,7 @@ sudo docker logs --tail 100 <container>
   - a restart policy, and a healthcheck when the image has one;
   - the data on a dataset (bind mount) or in a named volume;
   - the secrets in a `.doco-cd.yml` next to it (`external_secrets`, from the `nas` vault, [secrets](README.md#secrets)). Each field costs requests to 1Password ([rate limits](../secrets/README.md#rate-limits)).
-  - a web UI: the external network `proxy`, no published port, the labels `traefik.enable`, a router on `Host(\`<app>.nas-01.shelltopia.net\`)` and the port of its service. Its login: its own OIDC with Pocket ID when it has one, the middleware `oauth2-proxy@docker` otherwise, never both ([login](README.md#login)). dnsweaver creates its name.
+  - a web UI: the external network `proxy`, no published port, the labels `traefik.enable`, a router on ``Host(`<app>.nas-01.shelltopia.net`)`` and the port of its service. Its login: its own OIDC with Pocket ID when it has one, the middleware `oauth2-proxy@docker` otherwise, never both ([login](README.md#login)). dnsweaver creates its name.
 - [ ] **Checks:**
 
   ```sh

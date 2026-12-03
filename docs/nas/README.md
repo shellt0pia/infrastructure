@@ -107,7 +107,7 @@ The playbook runs again only to repair: Doco-CD gone, or a new token ([runbook](
 
 ### Certificate
 
-- A wildcard `*.nas-01.shelltopia.net` from Let's Encrypt, DNS-01 on Cloudflare, where `shelltopia.net` is hosted: one certificate for every web UI, and the names of the services stay out of the CT logs. Same resolver as on the Fedora CoreOS hosts (`ansible/roles/traefik/templates/traefik.toml.j2`).
+- A wildcard `*.nas-01.shelltopia.net` from Let's Encrypt, DNS-01 on Cloudflare, where `shelltopia.net` is hosted: one certificate for every web UI, and the names of the services stay out of the CT logs. ECDSA P-384 key ([post-quantum](../ingress/evaluations.md#post-quantum)). Same resolver settings as on the Fedora CoreOS hosts (`ansible/roles/traefik/templates/traefik.toml.j2`).
 - Token `cloudflare-traefik` (`nas` vault), *Zone: DNS: Edit* on `shelltopia.net`. Cloudflare cannot restrict it to a subdomain: a token stolen on the NAS can change the whole zone. Accepted.
 - `acme.json` on a dataset: `/var/lib` is reset by the upgrades of TrueNAS.
 

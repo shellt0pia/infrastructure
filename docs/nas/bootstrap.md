@@ -192,6 +192,7 @@ From `ansible/`.
         - --providers.docker.network=proxy
         - --certificatesresolvers.le.acme.email=<email>
         - --certificatesresolvers.le.acme.storage=/data/acme.json
+        - --certificatesresolvers.le.acme.keytype=EC384
         # Removed once the staging certificate is served
         - --certificatesresolvers.le.acme.caserver=https://acme-staging-v02.api.letsencrypt.org/directory
         - --certificatesresolvers.le.acme.dnschallenge.provider=cloudflare
