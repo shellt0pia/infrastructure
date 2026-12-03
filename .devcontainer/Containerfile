@@ -19,6 +19,7 @@ RUN curl -fsSL https://mise.jdx.dev/rpm/mise.repo -o /etc/yum.repos.d/mise.repo 
     less \
     mise \
     nodejs \
+    nodejs-full-i18n \
     npm \
     openssh-clients \
     procps-ng \

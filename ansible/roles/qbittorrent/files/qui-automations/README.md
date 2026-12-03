@@ -26,7 +26,7 @@ Thresholds in seconds: 3d = `259200`, 7d = `604800`, 8d = `691200`, 30d = `25920
 ### Alert tags (01-05)
 
 | Rule | Tag | Applies to | Condition |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 01 | `unregistered` | all (notifies) | tracker reports the torrent as unregistered |
 | 02 | `stalled` | all (notifies) | not complete, not stopped, and either `stalled_downloading` for >= 3d since added or >= 7d since added |
 | 03 | `stopped` | all | stopped, added >= 7d ago, no `keep`, and either complete or not a `.cross` category |
@@ -36,7 +36,7 @@ Thresholds in seconds: 3d = `259200`, 7d = `604800`, 8d = `691200`, 30d = `25920
 ### Retention tags (06-08, originals only, mutually exclusive)
 
 | Rule | Tag | Condition |
-|---|---|---|
+| --- | --- | --- |
 | 06 | `goal-pending` | seed < 90d and (seed < 30d or ratio < 2) |
 | 07 | `goal-met` | seed >= 30d, ratio >= 2 and seed < 180d |
 | 08 | `cap-only` | seed >= 90d, ratio < 2 and seed < 180d |
@@ -48,7 +48,7 @@ Rules 06-08 skip torrents tagged `keep`. Tags swap automatically (`full` mode). 
 Delete rules run hourly and are **first match wins**, in the order 09, 10, 11, 12, 13. All use `deleteWithFilesPreserveCrossSeeds`: deleting an original does not touch its cross-seeds, rule 11 removes them afterwards.
 
 | Rule | Deletes | Condition |
-|---|---|---|
+| --- | --- | --- |
 | 09 | Original at end of life | no `keep` in group, and (seed >= 30d, ratio >= 2, inactive >= 3d) **or** (seed >= 90d and (ratio >= 2 or inactive >= 3d)) |
 | 10 | Original at hard cap | no `keep` in group, seed >= 180d |
 | 11 | Orphan cross-seed | managed `.cross` category, `cross-seed` tag, none of `goal-pending` / `goal-met` / `cap-only` / `keep` in its group, own seed >= 8d |

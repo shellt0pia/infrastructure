@@ -130,7 +130,7 @@ NFS `AUTH_SYS` trusts the client: the exports accept the nodes subnet, and only 
 - **Secrets and TLS.** Exact API FQDN, certificate trust, minimum roles and rotation without dropping mounts; check whether the plugin needs to read the driver Secret. No access for `kubernetes_viewers` to that Secret.
 - **Retention.** A PVC recreated under the same name gets its dataset back ([recovery](#recovery-decisions)); retiring a dataset after a backup is done by hand on the NAS, with its export. A released PV is not a free volume. No automatic orphan cleanup: never `kubectl tns-csi cleanup`, which also counts the PVs without a claim as orphans.
 
-### Plan
+### Dynamic volumes plan
 
 - [x] **NAS**, by the user: the parent dataset, NFS service, API account and key in 1Password, with the permissions and the TLS certificate decided above.
 - [x] **Render.** Select the chart release, read its values and changelog. Render the NFS-only configuration: Secret reference, StorageClass, controller and node plugin (host paths, propagation, privileges, RBAC, priority classes, resources and metrics). No other protocol classes and no extra default class.
@@ -139,24 +139,24 @@ NFS `AUTH_SYS` trusts the client: the exports accept the nodes subnet, and only 
 
 ## 3. Monitoring and administration
 
-### Today
+### Monitoring today
 
 The cluster runs VictoriaMetrics (`VMAgent`, `VMSingle`, `VMAlert`), not kube-prometheus-stack. The operator converts the `ServiceMonitor` and `PodMonitor` CRDs, and `VMAgent` selects monitors of every namespace. Grafana is its own release in `observability`; its sidecars read ConfigMaps there, with `grafana_dashboard: "1"` and Prometheus data source UID `VictoriaMetrics` ([observability](../observability/README.md)). Do not widen their rights to Secrets or all namespaces for one dashboard.
 
-### Upstream
+### Monitoring upstream
 
 - [TNS CSI](https://github.com/fenio/tns-csi): `controller.dashboard.enabled: true`, port 2137 by default, for the in-cluster inventory. The kubectl plugin also starts a local dashboard (`kubectl tns-csi dashboard`, port 2137).
 - `grafana.dashboards.enabled: true` creates a dashboard ConfigMap. The deployment guide describes discovery by kube-prometheus-stack; here check the namespace, labels and data source references first.
 - The kubectl plugin (`kubectl krew install tns-csi`) includes `summary`, `list`, `list-snapshots`, `health`, `troubleshoot <pvc>` and `dashboard`. It can discover the credentials of the driver. It also has destructive commands (`cleanup`); not used as part of normal operations.
 
-### Answers
+### Monitoring answers
 
 1. **Metrics:** enable the endpoint and the ServiceMonitor of the chart. Check its coverage of the controller, node plugin and sidecars, and whether a host port is exposed (port conflicts and the host policy). The existing scraper and converted monitors do the work, no other Prometheus instance. Monitor API health, operation errors and latency, missing scrape targets, failed provisioning and capacity where exported. The pool capacity and disks still need monitoring of TrueNAS itself ([external devices](../observability/README.md#external-devices)).
 2. **Grafana:** the upstream dashboard, vendored next to the Grafana release with the data source `VictoriaMetrics` (`grafana.dashboards.enabled` would create its ConfigMap in `tns-csi`, where the sidecars do not look). Do not grant more RBAC to Grafana. Check the queries on VictoriaMetrics; Flux substitution is disabled on the ConfigMap of the dashboards.
 3. **Inventory:** the controller dashboard and its read-only APIs (no handler writes, no action on the NAS) at `https://tns-csi.shelltopia.org/dashboard/`, on the `internal` Gateway with an OIDC `SecurityPolicy` for `kubernetes_admins`, in a separate Kustomization (`tns-csi-dashboard`). Cilium denies the direct connections of `VMAgent`, of the `external` Gateway proxy and of the nodes (their `hostNetwork` pods) to TCP 2137, not the scrape on TCP 8080; OIDC does not protect every in-cluster path (a `kubectl port-forward` of an administrator) ([checks](bootstrap.md#8-tns-csi-dashboard-and-metrics)). The UI is not a substitute for the access checks of Kubernetes ([OIDC](../cluster/README.md#oidc-authentication)).
 4. **CLI:** the plugin on the workstation (Krew or a pinned release). Use the read-only commands for inventory and troubleshooting. Check its RBAC and how it obtains its TrueNAS credentials; a Kubernetes viewer must not gain NAS write rights by running it. No cleanup or adoption without an explicit recovery procedure.
 
-### Plan
+### Monitoring plan
 
 Done: the `ServiceMonitor` of the controller (TCP 8080), `TNSCSITrueNASDisconnected`, the dashboard vendored in the `configMapGenerator` of Grafana without its NVMe-oF panels, the route of the inventory with OIDC ([checks](bootstrap.md#8-tns-csi-dashboard-and-metrics)), the plugin pinned in `mise.toml` (`github:fenio/tns-csi`, `plugin-v*` tags) and its commands in the [runbook](runbook.md#tns-csi-inventory), the docs of [observability](../observability/README.md#alerting) and [reference](../reference.md).
 

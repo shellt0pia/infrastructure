@@ -23,4 +23,3 @@ The choices considered and set aside, and what is still to check or watch. The r
 | ISP prefix change | Follow the [procedure](runbook.md#ipv6-prefix-change). It only concerns the LAN subnets. |
 | Milkywan WireGuard tunnel | Tunnel up, [plan](milkywan.md). The nodes subnet and the `external` pool are in its /48, HAProxy listens on its IPv4. Left: DNS (cloudflare-ddns is removed and the `A` record of `gateway-external.kubecluster-01.shelltopia.net` becomes static in OpenTofu, [dns](../dns/evaluations.md#open-points)), the MTU when a 4G backup carries the tunnel, and the multi-WAN check above. No BGP (static routing: eBGP needs two Milkywan services). |
 | Cilium `bpf.masquerade` | Reconsider once its IPv6 support is stable and picks the source address per destination (it would bring eBPF host routing). |
-
